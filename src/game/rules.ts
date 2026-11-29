@@ -1,0 +1,462 @@
+import {
+  BOSS_CONTRACT_REQUIRED_WINS,
+  RIG_DEFINITIONS,
+  RIVAL_TEMPLATES,
+  STRATA,
+} from './constants';
+import type {
+  ChallengeDNA,
+  DerivedRigStats,
+  HeuristicProfile,
+  PhysicsTuning,
+  PlayerSaveData,
+  RigId,
+  RivalFighter,
+  RivalryEvent,
+  StratumDefinition,
+} from './types';
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function getStratum(stratumId: number): StratumDefinition {
+  return STRATA[clamp(Math.round(stratumId) - 1, 0, STRATA.length - 1)];
+}
+
+/**
+ * Horizontal Rig Tuning: converts Rig Module + Physics Tuning sliders (0..100)
+ * into balanced kinematic trade-offs. Never inflates raw maxHp!
+ */
+export function computeDerivedRigStats(
+  rigId: RigId,
+  tuning: PhysicsTuning,
+  stratumId: number = 1
+): DerivedRigStats {
+  const rig = RIG_DEFINITIONS[rigId];
+  const cog = clamp(tuning.centerOfGravity, 0, 100) / 100; // 0 = high/agile, 1 = low/grounded
+  const mass = clamp(tuning.limbMass, 0, 100) / 100; // 0 = fast/light, 1 = heavy/hard
+  const dash = clamp(tuning.dashImpulse, 0, 100) / 100; // 0 = tight regen, 1 = explosive dash
+
+  const stratum = getStratum(stratumId);
+  const gravityScale = stratum.hazard === 'low_gravity' ? 0.58 : 1.0;
+
+  return {
+    moveSpeed: (325 - cog * 45 - mass * 25) * rig.baseModifiers.moveSpeedMul,
+    jumpForce: (615 - cog * 75) * rig.baseModifiers.jumpForceMul,
+    dashSpeed: (580 + dash * 210) * rig.baseModifiers.dashSpeedMul,
+    strikeWindup: (0.095 + mass * 0.065) * rig.baseModifiers.strikeWindupMul,
+    strikeDamage: (11 + mass * 6) * rig.baseModifiers.strikeDamageMul,
+    kickDamage: (17 + mass * 9) * rig.baseModifiers.kickDamageMul,
+    knockbackPower: (0.85 + mass * 0.45) * rig.baseModifiers.knockbackPowerMul,
+    knockbackResist: (0.82 + cog * 0.48) * rig.baseModifiers.knockbackResistMul,
+    parryWindow: (0.21 + (1 - dash) * 0.06) * rig.baseModifiers.parryWindowMul,
+    airControl: (0.68 + (1 - cog) * 0.35) * rig.baseModifiers.airControlMul,
+    gravityScale,
+    staminaRegen: (24 + (1 - dash) * 10) * rig.baseModifiers.staminaRegenMul,
+    maxHp: 100, // Strict equality: horizontal mastery, zero stat-check HP bloat!
+  };
+}
+
+/**
+ * Generates an instant Shadow AI Rival (or Boss) for the player's current Stratum.
+ */
+export function pickStratumOpponent(
+  save: PlayerSaveData,
+  options?: { forceBoss?: boolean; forceRivalId?: string }
+): RivalFighter {
+  const stratum = getStratum(save.currentStratum);
+
+  if (options?.forceBoss) {
+    return {
+      id: `boss-stratum-${stratum.id}`,
+      handle: stratum.bossName,
+      title: stratum.bossTitle,
+      stratumId: stratum.id,
+      rankPosition: stratum.id === 7 ? 1 : Math.max(101, (8 - stratum.id) * 650),
+      rigId: stratum.bossRig,
+      tuning: {
+        centerOfGravity: 50 + stratum.id * 4,
+        limbMass: 52 + stratum.id * 4,
+        dashImpulse: 55 + stratum.id * 4,
+      },
+      heuristic: stratum.bossHeuristic,
+      cyberLimbTier: stratum.id >= 6 ? 3 : stratum.id >= 3 ? 2 : 1,
+      scarsCount: stratum.id * 2 + 1,
+      trophyHeld: `${stratum.name} Seal`,
+      accentColor: stratum.accentHex,
+      isBoss: true,
+    };
+  }
+
+  let template = RIVAL_TEMPLATES[0];
+  if (options?.forceRivalId) {
+    template =
+      RIVAL_TEMPLATES.find((r) => r.id === options.forceRivalId) ?? RIVAL_TEMPLATES[0];
+  } else {
+    const idx =
+      (save.totalWins + save.totalLosses + save.currentStreak + save.currentStratum) %
+      RIVAL_TEMPLATES.length;
+    template = RIVAL_TEMPLATES[idx];
+  }
+
+  const rankOffset = Math.max(2, save.spireRank - (15 + save.currentStreak * 20));
+  // Scale AI reaction subtly with Stratum so early Pit is approachable and Apex is lethal
+  const stratumDifficultyScale = 0.72 + (stratum.id - 1) * 0.065;
+
+  return {
+    ...template,
+    stratumId: stratum.id,
+    rankPosition: rankOffset,
+    heuristic: {
+      ...template.heuristic,
+      aggression: clamp(template.heuristic.aggression * stratumDifficultyScale, 0.35, 0.94),
+      parryReflex: clamp(template.heuristic.parryReflex * stratumDifficultyScale, 0.12, 0.85),
+    },
+    cyberLimbTier: (Math.min(3, Math.floor((stratum.id + template.cyberLimbTier) / 2)) as 0 | 1 | 2 | 3),
+  };
+}
+
+/**
+ * Push-Your-Luck Double Down calculation:
+ * Winning adds stake * streakMultiplier to volatile pocketCreds.
+ * Choosing Double Down carries 65% HP into the next match for 2x stakes.
+ */
+export function getStreakMultiplier(streak: number): number {
+  if (streak <= 0) return 1;
+  return Math.min(8, Math.pow(2, streak));
+}
+
+export function calculateMatchReward(
+  stratumId: number,
+  streakBeforeWin: number,
+  isBossMatch: boolean
+): number {
+  const stratum = getStratum(stratumId);
+  const mult = getStreakMultiplier(streakBeforeWin);
+  const bossBonus = isBossMatch ? 2.2 : 1;
+  return Math.round(stratum.baseStake * mult * bossBonus);
+}
+
+export function applyMatchOutcome(
+  save: PlayerSaveData,
+  params: {
+    won: boolean;
+    opponent: RivalFighter;
+    koMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter' | 'timeout';
+    matchHeuristics: Partial<HeuristicProfile>;
+  }
+): {
+  nextSave: PlayerSaveData;
+  rewardEarned: number;
+  ascendedToStratum: number | null;
+  trophyWon: string | null;
+  trophyLost: string | null;
+  cyberTierUpgraded: boolean;
+} {
+  const { won, opponent, koMethod, matchHeuristics } = params;
+  const updatedHeuristic = blendHeuristics(save.heuristic, matchHeuristics);
+  let nextSave: PlayerSaveData = {
+    ...save,
+    heuristic: updatedHeuristic,
+    lineage: { ...save.lineage },
+    unlockedTrophies: [...save.unlockedTrophies],
+  };
+
+  let rewardEarned = 0;
+  let ascendedToStratum: number | null = null;
+  let trophyWon: string | null = null;
+  let trophyLost: string | null = null;
+  let cyberTierUpgraded = false;
+
+  if (won) {
+    rewardEarned = calculateMatchReward(
+      save.currentStratum,
+      save.currentStreak,
+      Boolean(opponent.isBoss)
+    );
+    const nextStreak = save.currentStreak + 1;
+    nextSave.pocketCreds += rewardEarned;
+    nextSave.currentStreak = nextStreak;
+    nextSave.bestStreak = Math.max(save.bestStreak, nextStreak);
+    nextSave.totalWins += 1;
+
+    // Weapon / Limb Lineage tracking
+    if (koMethod === 'kick') {
+      nextSave.lineage.leftBootKnockdowns += 1;
+    } else {
+      nextSave.lineage.rightGauntletKOs += 1;
+    }
+
+    // Visual Scars & Cybernetic Limb Upgrades ("Scrap-to-Sovereign")
+    const prevTier = nextSave.lineage.cyberLimbTier;
+    const targetTier: 0 | 1 | 2 | 3 =
+      nextSave.totalWins >= 12 || nextSave.highestStratum >= 5
+        ? 3
+        : nextSave.totalWins >= 5 || nextSave.highestStratum >= 3
+        ? 2
+        : nextSave.totalWins >= 2
+        ? 1
+        : 0;
+    if (targetTier > prevTier) {
+      nextSave.lineage.cyberLimbTier = targetTier;
+      cyberTierUpgraded = true;
+    }
+
+    // Climb Spire Rank
+    const rankGain = opponent.isBoss ? 1400 : 180 + nextStreak * 65;
+    nextSave.spireRank = Math.max(
+      opponent.isBoss && save.currentStratum === 7 ? 1 : 2,
+      save.spireRank - rankGain
+    );
+
+    // Boss Contract & Stratum Ascension
+    if (opponent.isBoss) {
+      nextSave.bossContractWins = 0;
+      if (save.currentStratum < 7) {
+        ascendedToStratum = save.currentStratum + 1;
+        nextSave.currentStratum = ascendedToStratum;
+        nextSave.highestStratum = Math.max(nextSave.highestStratum, ascendedToStratum);
+      }
+    } else {
+      nextSave.bossContractWins = Math.min(
+        BOSS_CONTRACT_REQUIRED_WINS,
+        save.bossContractWins + 1
+      );
+    }
+
+    // Trophy Taking
+    if (opponent.trophyHeld && !nextSave.unlockedTrophies.includes(opponent.trophyHeld)) {
+      nextSave.unlockedTrophies.push(opponent.trophyHeld);
+      if (!nextSave.lineage.equippedTrophy) {
+        nextSave.lineage.equippedTrophy = opponent.trophyHeld;
+      }
+      trophyWon = opponent.trophyHeld;
+    }
+
+    // Clear rivalry if we just beat the nemesis
+    if (
+      nextSave.pendingRivalry &&
+      nextSave.pendingRivalry.rivalHandle === opponent.handle
+    ) {
+      nextSave.pendingRivalry = { ...nextSave.pendingRivalry, resolved: true };
+    }
+  } else {
+    // Defeat: Lose volatile pocketCreds, KEEP safeCreds & unlocked rigs (Extracted Bank vs Pocket Risk)
+    // Earn a small scrap consolation (+15 Creds) into safeCreds so loss never soft-locks
+    nextSave.pocketCreds = 0;
+    nextSave.currentStreak = 0;
+    nextSave.carriedHpRatio = 1;
+    nextSave.totalLosses += 1;
+    nextSave.safeCreds += 15;
+    nextSave.lineage.scarsCount += 1;
+    nextSave.spireRank = Math.min(25000, save.spireRank + 85);
+
+    // Soft permadeath: if carrying an equipped trophy in a high-stakes streak, rival can rip it
+    if (save.currentStreak >= 2 && nextSave.lineage.equippedTrophy) {
+      trophyLost = nextSave.lineage.equippedTrophy;
+      nextSave.unlockedTrophies = nextSave.unlockedTrophies.filter(
+        (t) => t !== trophyLost
+      );
+      nextSave.lineage.equippedTrophy = nextSave.unlockedTrophies[0] ?? null;
+    }
+
+    // Leave Unfinished Business (Zeigarnik Effect)
+    nextSave.pendingRivalry = createRivalryEvent(opponent, trophyLost);
+  }
+
+  return {
+    nextSave,
+    rewardEarned,
+    ascendedToStratum,
+    trophyWon,
+    trophyLost,
+    cyberTierUpgraded,
+  };
+}
+
+export function cashOutPocket(save: PlayerSaveData): PlayerSaveData {
+  return {
+    ...save,
+    safeCreds: save.safeCreds + save.pocketCreds,
+    pocketCreds: 0,
+    currentStreak: 0,
+    carriedHpRatio: 1,
+  };
+}
+
+export function prepareDoubleDown(save: PlayerSaveData): PlayerSaveData {
+  return {
+    ...save,
+    carriedHpRatio: 0.65, // Push your luck: stay in the cage at 65% HP for 2x stakes
+  };
+}
+
+export function unlockOrEquipRig(
+  save: PlayerSaveData,
+  rigId: RigId
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  if (save.unlockedRigs.includes(rigId)) {
+    return {
+      ok: true,
+      nextSave: { ...save, rigId },
+    };
+  }
+  const cost = RIG_DEFINITIONS[rigId].unlockCost;
+  if (save.safeCreds < cost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${cost} Safe Creds`,
+    };
+  }
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - cost,
+      unlockedRigs: [...save.unlockedRigs, rigId],
+      rigId,
+    },
+  };
+}
+
+export function blendHeuristics(
+  current: HeuristicProfile,
+  sample: Partial<HeuristicProfile>
+): HeuristicProfile {
+  const n = Math.min(20, current.matchesSampled + 1);
+  const alpha = 1 / n;
+  return {
+    aggression: clamp(
+      current.aggression * (1 - alpha) + (sample.aggression ?? current.aggression) * alpha,
+      0.1,
+      0.95
+    ),
+    jumpRate: clamp(
+      current.jumpRate * (1 - alpha) + (sample.jumpRate ?? current.jumpRate) * alpha,
+      0.05,
+      0.95
+    ),
+    kickRatio: clamp(
+      current.kickRatio * (1 - alpha) + (sample.kickRatio ?? current.kickRatio) * alpha,
+      0.05,
+      0.95
+    ),
+    parryReflex: clamp(
+      current.parryReflex * (1 - alpha) + (sample.parryReflex ?? current.parryReflex) * alpha,
+      0.05,
+      0.95
+    ),
+    dashFrequency: clamp(
+      current.dashFrequency * (1 - alpha) +
+        (sample.dashFrequency ?? current.dashFrequency) * alpha,
+      0.05,
+      0.95
+    ),
+    matchesSampled: current.matchesSampled + 1,
+  };
+}
+
+export function createRivalryEvent(
+  opponent: RivalFighter,
+  stolenTrophy: string | null
+): RivalryEvent {
+  return {
+    id: `rivalry-${opponent.id}-${Date.now()}`,
+    rivalHandle: opponent.handle,
+    rivalId: opponent.id,
+    stratumId: opponent.stratumId,
+    summary: stolenTrophy
+      ? `${opponent.handle} broke your streak and ripped your ${stolenTrophy}.`
+      : `${opponent.handle} knocked you out in ${getStratum(opponent.stratumId).name}.`,
+    stolenTrophy,
+    resolved: false,
+  };
+}
+
+/**
+ * 1-Click "Fight Me" URL DNA encoder & decoder.
+ * Uses compact URL-safe Base64 JSON so any friend clicking `?fight=<dna>`
+ * fights your exact Shadow AI Ghost & Rig within 3 seconds.
+ */
+export function encodeChallengeDNA(save: PlayerSaveData): string {
+  const payload: ChallengeDNA = {
+    h: save.handle.slice(0, 16),
+    r: save.rigId,
+    s: save.currentStratum,
+    rk: save.spireRank,
+    t: [
+      Math.round(save.tuning.centerOfGravity),
+      Math.round(save.tuning.limbMass),
+      Math.round(save.tuning.dashImpulse),
+    ],
+    ai: [
+      Number(save.heuristic.aggression.toFixed(2)),
+      Number(save.heuristic.jumpRate.toFixed(2)),
+      Number(save.heuristic.kickRatio.toFixed(2)),
+      Number(save.heuristic.parryReflex.toFixed(2)),
+      Number(save.heuristic.dashFrequency.toFixed(2)),
+    ],
+    c: save.lineage.cyberLimbTier,
+    sc: save.lineage.scarsCount,
+    tr: save.lineage.equippedTrophy,
+  };
+  const json = JSON.stringify(payload);
+  // UTF-8 safe base64url encoding working in both Node and Browser
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return b64;
+}
+
+export function decodeChallengeDNA(encoded: string): RivalFighter | null {
+  try {
+    if (!encoded || encoded.length > 600) return null;
+    const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const b64 = padded + '='.repeat(padLen);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const json = new TextDecoder().decode(bytes);
+    const dna = JSON.parse(json) as ChallengeDNA;
+    if (!dna || typeof dna.h !== 'string' || !(dna.r in RIG_DEFINITIONS)) {
+      return null;
+    }
+    const stratumId = clamp(Number(dna.s) || 1, 1, 7);
+    return {
+      id: `challenge-${dna.h}`,
+      handle: dna.h.startsWith('@') ? dna.h : `@${dna.h}`,
+      title: 'Shadow Ghost Challenge',
+      stratumId,
+      rankPosition: clamp(Number(dna.rk) || 12000, 1, 25000),
+      rigId: dna.r,
+      tuning: {
+        centerOfGravity: clamp(Number(dna.t?.[0]) || 50, 0, 100),
+        limbMass: clamp(Number(dna.t?.[1]) || 50, 0, 100),
+        dashImpulse: clamp(Number(dna.t?.[2]) || 50, 0, 100),
+      },
+      heuristic: {
+        aggression: clamp(Number(dna.ai?.[0]) || 0.6, 0.1, 0.95),
+        jumpRate: clamp(Number(dna.ai?.[1]) || 0.35, 0.05, 0.95),
+        kickRatio: clamp(Number(dna.ai?.[2]) || 0.45, 0.05, 0.95),
+        parryReflex: clamp(Number(dna.ai?.[3]) || 0.35, 0.05, 0.95),
+        dashFrequency: clamp(Number(dna.ai?.[4]) || 0.5, 0.05, 0.95),
+        matchesSampled: 10,
+      },
+      cyberLimbTier: (clamp(Number(dna.c) || 0, 0, 3) as 0 | 1 | 2 | 3),
+      scarsCount: clamp(Number(dna.sc) || 0, 0, 99),
+      trophyHeld: dna.tr ?? null,
+      accentColor: RIG_DEFINITIONS[dna.r].accentHex,
+      isFriendChallenge: true,
+    };
+  } catch {
+    return null;
+  }
+}
