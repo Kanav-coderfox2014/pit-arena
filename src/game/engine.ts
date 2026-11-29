@@ -1,15 +1,24 @@
 import { arenaAudio } from './audio';
 import {
-  DEFAULT_SAVE_DATA,
+  DEFAULT_APPEARANCE,
   OVERLORD_HANDLE,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
   ROUND_DURATION_SECONDS,
 } from './constants';
+import {
+  drawArticulatedFighter,
+  type FighterActionKind,
+  type RenderableFighterPose,
+} from './fighterRenderer';
 import { clamp, computeDerivedRigStats, getStratum } from './rules';
 import type {
+  AuraId,
+  BackAccessoryId,
   DerivedRigStats,
+  FighterAppearance,
   GamePhase,
+  HeadAccessoryId,
   HeuristicProfile,
   HudLiveState,
   PlayerSaveData,
@@ -18,15 +27,17 @@ import type {
   StratumDefinition,
 } from './types';
 
-type ActionKind = 'idle' | 'strike' | 'kick' | 'dash' | 'parry' | 'stunned' | 'ko';
-
 interface FighterActor {
   isPlayer: boolean;
   handle: string;
   title: string;
   rigId: RigId;
   stats: DerivedRigStats;
+  chassisColor: string;
   accentHex: string;
+  headgear: HeadAccessoryId;
+  backGear: BackAccessoryId;
+  aura: AuraId;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   isBoss: boolean;
@@ -40,13 +51,15 @@ interface FighterActor {
   grounded: boolean;
   wasGrounded: boolean;
   coyoteTimer: number;
+  dropThroughTimer: number;
+  portalCooldown: number;
 
   hp: number;
   maxHp: number;
   stamina: number;
   maxStamina: number;
 
-  action: ActionKind;
+  action: FighterActionKind;
   actionTimer: number;
   actionDuration: number;
   hitDidConnect: boolean;
@@ -63,10 +76,10 @@ interface FighterActor {
   parriesLanded: number;
   lastHitMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter';
 
-  // AI specific timers
   aiDecisionTimer: number;
   aiMoveDir: -1 | 0 | 1;
   aiWantJump: boolean;
+  aiWantDrop: boolean;
   heuristic: HeuristicProfile;
 }
 
@@ -94,32 +107,17 @@ interface FloatingCallout {
   maxLife: number;
 }
 
-interface ReplayActorSnapshot {
+interface HealPickup {
   x: number;
   y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  grounded: boolean;
-  hp: number;
-  maxHp: number;
-  action: ActionKind;
-  actionProgress: number;
-  hitFlash: boolean;
-  scaleX: number;
-  scaleY: number;
-  walkCycle: number;
-  accentHex: string;
-  cyberTier: 0 | 1 | 2 | 3;
-  scarsCount: number;
-  isBoss: boolean;
-  isOverlord: boolean;
-  handle: string;
+  amount: number;
+  life: number;
+  maxLife: number;
 }
 
 interface ReplayFrameSnapshot {
-  player: ReplayActorSnapshot;
-  opponent: ReplayActorSnapshot;
+  player: RenderableFighterPose;
+  opponent: RenderableFighterPose;
   camX: number;
   camY: number;
   camZoom: number;
@@ -143,13 +141,9 @@ export interface EngineCallbacks {
 
 const ARENA_HALF_W = 460;
 const GRAVITY_BASE = 1650;
-const PLATFORM_Y = -118;
-const PLATFORM_LEFT_X = -230;
-const PLATFORM_RIGHT_X = 230;
-const PLATFORM_HALF_W = 86;
 const PARTICLE_POOL_SIZE = 240;
 const CALLOUT_POOL_SIZE = 20;
-const REPLAY_BUFFER_MAX = 210; // ~3.5 seconds at 60Hz
+const REPLAY_BUFFER_MAX = 210;
 
 export class ArenaEngine {
   private canvas: HTMLCanvasElement;
@@ -166,13 +160,11 @@ export class ArenaEngine {
   private callouts: FloatingCallout[] = [];
   private calloutCursor = 0;
 
-  // Replay circular buffer
   private replayFrames: ReplayFrameSnapshot[] = [];
   private replayPlaying = false;
   private replayIndex = 0;
   private replayAccum = 0;
 
-  // Camera & Juice
   private camX = 0;
   private camY = -110;
   private camZoom = 1;
@@ -182,18 +174,19 @@ export class ArenaEngine {
   private matchElapsed = 0;
   private koFinishDelay = 0;
   private matchResolved = false;
+  private animClock = 0;
 
-  // Hazard timers
   private hazardTimer = 0;
   private hazardActiveWindow = 0;
 
-  // Crowd simulation
+  private healPickups: HealPickup[] = [];
+  private healSpawnTimer = 6.5;
+
   private crowdWatching = 48;
   private crowdBackingChallenger = 52;
   private combatBanner: string | null = null;
   private combatBannerTimer = 0;
 
-  // Input state (held vs edge-triggered)
   private heldKeys = new Set<string>();
   private jumpBufferTimer = 0;
   private strikeBufferTimer = 0;
@@ -202,7 +195,6 @@ export class ArenaEngine {
   private parryBufferTimer = 0;
   private prevJumpHeld = false;
 
-  // Heuristic sampler for Shadow AI learning
   private sampleFrames = 0;
   private sampleApproachFrames = 0;
   private sampleJumps = 0;
@@ -304,10 +296,21 @@ export class ArenaEngine {
     this.canvas.width = Math.round(this.viewWidth * this.dpr);
     this.canvas.height = Math.round(this.viewHeight * this.dpr);
     this.cachedBgGrad = null;
+    this.needsFrozenRender = true;
   };
 
   public setSuspendedForModal(suspended: boolean): void {
     this.suspendedForModal = suspended;
+  }
+
+  public updatePlayerAppearance(appearance: FighterAppearance): void {
+    if (!this.player || !this.player.isPlayer) return;
+    this.player.chassisColor = appearance.chassisColor;
+    this.player.accentHex = appearance.accentColor;
+    this.player.headgear = appearance.headgear;
+    this.player.backGear = appearance.backGear;
+    this.player.aura = appearance.aura;
+    this.needsFrozenRender = true;
   }
 
   private handleBlur = (): void => {
@@ -344,7 +347,6 @@ export class ArenaEngine {
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
-    // Allow typing in handle input fields if any modal input is focused
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
       return;
@@ -360,6 +362,12 @@ export class ArenaEngine {
       if (!e.repeat) {
         if (e.code === 'KeyW' || e.code === 'ArrowUp') {
           this.jumpBufferTimer = 0.14;
+        } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+          if (this.player && this.player.y < -5 && this.player.grounded) {
+            this.player.dropThroughTimer = 0.22;
+            this.player.grounded = false;
+            this.player.y += 4;
+          }
         } else if (e.code === 'KeyJ' || e.code === 'KeyZ') {
           this.strikeBufferTimer = 0.14;
         } else if (e.code === 'KeyK' || e.code === 'KeyX') {
@@ -395,8 +403,8 @@ export class ArenaEngine {
     }
   }
 
-  public initExhibitionDuel(): void {
-    this.stratum = getStratum(1);
+  public initExhibitionDuel(stratumId = 1): void {
+    this.stratum = getStratum(stratumId);
     const leftTemplate = RIVAL_TEMPLATES[0];
     const rightTemplate = RIVAL_TEMPLATES[2];
     this.player = this.createActor({
@@ -405,7 +413,7 @@ export class ArenaEngine {
       title: leftTemplate.title,
       rigId: leftTemplate.rigId,
       tuning: leftTemplate.tuning,
-      accentHex: leftTemplate.accentColor,
+      appearance: leftTemplate.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: 1,
       scarsCount: 2,
       isBoss: false,
@@ -421,7 +429,7 @@ export class ArenaEngine {
       title: rightTemplate.title,
       rigId: rightTemplate.rigId,
       tuning: rightTemplate.tuning,
-      accentHex: rightTemplate.accentColor,
+      appearance: rightTemplate.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: 2,
       scarsCount: 3,
       isBoss: false,
@@ -434,9 +442,10 @@ export class ArenaEngine {
     this.clearParticles();
     this.camX = 0;
     this.camY = -110;
-    this.camZoom = 1.05;
+    this.camZoom = 0.94;
     this.trauma = 0;
     this.hitstopTimer = 0;
+    this.needsFrozenRender = true;
   }
 
   public startMatch(save: PlayerSaveData, rival: RivalFighter): void {
@@ -450,12 +459,14 @@ export class ArenaEngine {
     this.matchResolved = false;
     this.hazardTimer = 2.8;
     this.hazardActiveWindow = 0;
+    this.healPickups = [];
+    this.healSpawnTimer = 6.0;
     this.hitstopTimer = 0;
     this.trauma = 0;
+    this.lastHudKey = '';
     this.clearInputs();
     this.clearParticles();
 
-    // Reset heuristic samplers
     this.sampleFrames = 0;
     this.sampleApproachFrames = 0;
     this.sampleJumps = 0;
@@ -470,7 +481,7 @@ export class ArenaEngine {
       title: RIG_DEFINITIONS[save.rigId].name,
       rigId: save.rigId,
       tuning: save.tuning,
-      accentHex: RIG_DEFINITIONS[save.rigId].accentHex,
+      appearance: save.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: save.lineage.cyberLimbTier,
       scarsCount: save.lineage.scarsCount,
       isBoss: false,
@@ -481,13 +492,21 @@ export class ArenaEngine {
       heuristic: save.heuristic,
     });
 
+    const rivalAppearance: FighterAppearance = rival.appearance ?? {
+      chassisColor: '#CBD5E1',
+      accentColor: rival.accentColor,
+      headgear: rival.isBoss ? 'spire_crown' : 'none',
+      backGear: rival.isBoss ? 'spiked_mantle' : 'none',
+      aura: 'none',
+    };
+
     this.opponent = this.createActor({
       isPlayer: false,
       handle: rival.handle,
       title: rival.title,
       rigId: rival.rigId,
       tuning: rival.tuning,
-      accentHex: rival.accentColor,
+      appearance: rivalAppearance,
       cyberTier: rival.cyberLimbTier,
       scarsCount: rival.scarsCount,
       isBoss: Boolean(rival.isBoss),
@@ -511,7 +530,7 @@ export class ArenaEngine {
         ? `BOSS CONTRACT: ${rival.handle}`
         : rival.isFriendChallenge
         ? `GHOST CHALLENGE: ${rival.handle}`
-        : `STRATUM ${this.stratum.id} · FIGHT`,
+        : `STRATUM ${this.stratum.id} · ${this.stratum.mapLayout.heightTiers} FLOORS`,
       1.6
     );
 
@@ -530,6 +549,7 @@ export class ArenaEngine {
 
   public stopSlowMoReplay(): void {
     this.replayPlaying = false;
+    this.needsFrozenRender = true;
     this.emitHud();
   }
 
@@ -539,7 +559,7 @@ export class ArenaEngine {
     title: string;
     rigId: RigId;
     tuning: { centerOfGravity: number; limbMass: number; dashImpulse: number };
-    accentHex: string;
+    appearance: FighterAppearance;
     cyberTier: 0 | 1 | 2 | 3;
     scarsCount: number;
     isBoss: boolean;
@@ -557,7 +577,11 @@ export class ArenaEngine {
       title: cfg.title,
       rigId: cfg.rigId,
       stats,
-      accentHex: cfg.accentHex,
+      chassisColor: cfg.appearance.chassisColor,
+      accentHex: cfg.appearance.accentColor,
+      headgear: cfg.appearance.headgear,
+      backGear: cfg.appearance.backGear,
+      aura: cfg.appearance.aura,
       cyberTier: cfg.cyberTier,
       scarsCount: cfg.scarsCount,
       isBoss: cfg.isBoss,
@@ -571,6 +595,8 @@ export class ArenaEngine {
       grounded: true,
       wasGrounded: true,
       coyoteTimer: 0.11,
+      dropThroughTimer: 0,
+      portalCooldown: 0.4,
 
       hp: Math.max(15, Math.round(maxHp * cfg.hpRatio)),
       maxHp,
@@ -597,6 +623,7 @@ export class ArenaEngine {
       aiDecisionTimer: 0.15,
       aiMoveDir: 0,
       aiWantJump: false,
+      aiWantDrop: false,
       heuristic: cfg.heuristic,
     };
   }
@@ -628,15 +655,16 @@ export class ArenaEngine {
   }
 
   private update(dt: number): void {
-    // Handle Slow-Mo KO Replay mode
+    this.animClock += dt;
+
     if (this.replayPlaying && this.replayFrames.length > 0) {
-      this.replayAccum += dt * 0.36; // 0.36x cinematic slow-motion
+      this.replayAccum += dt * 0.36;
       const frameStep = 1 / 60;
       while (this.replayAccum >= frameStep) {
         this.replayAccum -= frameStep;
         this.replayIndex++;
         if (this.replayIndex >= this.replayFrames.length) {
-          this.replayIndex = 0; // loop smoothly while inspecting
+          this.replayIndex = 0;
         }
       }
       this.hudEmitAccum += dt;
@@ -651,7 +679,6 @@ export class ArenaEngine {
       return;
     }
 
-    // Visual trauma & flashes decay in real dt even during hitstop
     this.trauma = Math.max(0, this.trauma - dt * 2.4);
     this.player.hitFlashTimer = Math.max(0, this.player.hitFlashTimer - dt);
     this.opponent.hitFlashTimer = Math.max(0, this.opponent.hitFlashTimer - dt);
@@ -672,7 +699,6 @@ export class ArenaEngine {
       return;
     }
 
-    // Exhibition mode on Title screen: keep fighters regenerating & clashing endlessly
     if (this.phase === 'title') {
       this.updateAI(this.player, this.opponent, dt);
       this.updateAI(this.opponent, this.player, dt);
@@ -684,9 +710,7 @@ export class ArenaEngine {
       return;
     }
 
-    // Active Playing Match
     if (this.koFinishDelay > 0) {
-      // Dramatic 0.55s slow-mo KO collapse beat before Outcome modal
       const slowDt = dt * 0.35;
       this.stepActor(this.player, this.opponent, slowDt);
       this.stepActor(this.opponent, this.player, slowDt);
@@ -702,20 +726,17 @@ export class ArenaEngine {
     this.matchElapsed += dt;
     this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
 
-    // Process Player Input
     this.processPlayerInput(dt);
-    // Process Shadow AI Opponent
     this.updateAI(this.opponent, this.player, dt);
 
-    // Step physics & combat
     this.stepActor(this.player, this.opponent, dt);
     this.stepActor(this.opponent, this.player, dt);
     this.resolveActorPushApart();
+    this.updateHealPickups(dt);
     this.updateStratumHazards(dt);
     this.updateCamera(dt, false);
     this.recordReplaySnapshot();
 
-    // Check KO or Timeout
     if (this.player.hp <= 0 || this.opponent.hp <= 0) {
       this.triggerKOBeat();
     } else if (this.matchTimeRemaining <= 0 && !this.matchResolved) {
@@ -744,16 +765,11 @@ export class ArenaEngine {
     const jumpHeld = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
     const moveDir: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
 
-    // Heuristic tracking
     this.sampleFrames++;
-    if (
-      moveDir !== 0 &&
-      Math.sign(this.opponent.x - p.x) === moveDir
-    ) {
+    if (moveDir !== 0 && Math.sign(this.opponent.x - p.x) === moveDir) {
       this.sampleApproachFrames++;
     }
 
-    // Movement (when not locked in dash/parry)
     if (p.action === 'idle' || p.action === 'strike' || p.action === 'kick') {
       const control = p.grounded ? 1 : p.stats.airControl;
       const targetVx = moveDir * p.stats.moveSpeed;
@@ -765,13 +781,11 @@ export class ArenaEngine {
       }
     }
 
-    // Variable jump height cut when jump key released early while ascending
     if (this.prevJumpHeld && !jumpHeld && p.vy < -180) {
       p.vy *= 0.48;
     }
     this.prevJumpHeld = jumpHeld;
 
-    // Jump with coyote time & input buffer
     if (this.jumpBufferTimer > 0 && (p.grounded || p.coyoteTimer > 0) && p.action !== 'dash') {
       this.jumpBufferTimer = 0;
       p.vy = -p.stats.jumpForce;
@@ -784,7 +798,6 @@ export class ArenaEngine {
       arenaAudio.playJump();
     }
 
-    // Combat actions from buffered triggers
     if (this.parryBufferTimer > 0 && p.action === 'idle' && p.stamina >= 20) {
       this.parryBufferTimer = 0;
       this.startParry(p);
@@ -794,19 +807,11 @@ export class ArenaEngine {
       const dir = moveDir !== 0 ? moveDir : p.facing;
       this.startDash(p, dir);
       this.sampleDashes++;
-    } else if (
-      this.kickBufferTimer > 0 &&
-      p.action === 'idle' &&
-      p.attackCooldown <= 0
-    ) {
+    } else if (this.kickBufferTimer > 0 && p.action === 'idle' && p.attackCooldown <= 0) {
       this.kickBufferTimer = 0;
       this.startAttack(p, 'kick');
       this.sampleKicks++;
-    } else if (
-      this.strikeBufferTimer > 0 &&
-      p.action === 'idle' &&
-      p.attackCooldown <= 0
-    ) {
+    } else if (this.strikeBufferTimer > 0 && p.action === 'idle' && p.attackCooldown <= 0) {
       this.strikeBufferTimer = 0;
       this.startAttack(p, 'strike');
       this.sampleStrikes++;
@@ -817,6 +822,7 @@ export class ArenaEngine {
     if (ai.action === 'ko' || ai.action === 'stunned') return;
 
     const dx = target.x - ai.x;
+    const dy = target.y - ai.y;
     const dist = Math.abs(dx);
     const dirToTarget: 1 | -1 = dx >= 0 ? 1 : -1;
 
@@ -825,9 +831,9 @@ export class ArenaEngine {
       ai.aiDecisionTimer = 0.14 + Math.random() * 0.14;
       const h = ai.heuristic;
 
-      // Reaction parry if opponent is actively winding up nearby
       if (
         dist < 135 &&
+        Math.abs(dy) < 90 &&
         (target.action === 'strike' || target.action === 'kick') &&
         ai.action === 'idle' &&
         ai.stamina >= 24 &&
@@ -837,21 +843,46 @@ export class ArenaEngine {
         return;
       }
 
-      // Movement decision based on aggression & spacing
-      if (dist > 110) {
-        ai.aiMoveDir = Math.random() < h.aggression + 0.15 ? dirToTarget : 0;
-      } else if (dist < 52) {
-        ai.aiMoveDir = Math.random() < 0.45 ? (dirToTarget === 1 ? -1 : 1) : 0;
+      // Seek active heal orb if injured
+      if (ai.hp < 68 && this.healPickups.length > 0 && Math.random() < 0.6) {
+        const heal = this.healPickups[0];
+        const hdx = heal.x - ai.x;
+        ai.aiMoveDir = Math.abs(hdx) > 10 ? (hdx >= 0 ? 1 : -1) : 0;
+        ai.aiWantJump = ai.grounded && heal.y < ai.y - 55;
+        ai.aiWantDrop = ai.grounded && ai.y < -10 && heal.y > ai.y + 40;
+      } else if (dy < -95 && ai.portalCooldown <= 0 && this.stratum.mapLayout.portals.length > 0) {
+        // If opponent is much higher, seek nearest portal or jump up platforms
+        let bestPortal = this.stratum.mapLayout.portals[0];
+        let bestScore = Infinity;
+        for (const p of this.stratum.mapLayout.portals) {
+          const score = Math.abs(p.x - ai.x) + Math.abs(p.y - ai.y) * 1.4;
+          if (score < bestScore) {
+            bestScore = score;
+            bestPortal = p;
+          }
+        }
+        if (bestScore < 260) {
+          const pdx = bestPortal.x - ai.x;
+          ai.aiMoveDir = Math.abs(pdx) > 12 ? (pdx >= 0 ? 1 : -1) : 0;
+          ai.aiWantJump = ai.grounded && bestPortal.y < ai.y - 30;
+        } else {
+          ai.aiMoveDir = dirToTarget;
+          ai.aiWantJump = ai.grounded;
+        }
       } else {
-        ai.aiMoveDir = Math.random() < h.aggression * 0.7 ? dirToTarget : 0;
+        if (dist > 110) {
+          ai.aiMoveDir = Math.random() < h.aggression + 0.15 ? dirToTarget : 0;
+        } else if (dist < 52) {
+          ai.aiMoveDir = Math.random() < 0.45 ? (dirToTarget === 1 ? -1 : 1) : 0;
+        } else {
+          ai.aiMoveDir = Math.random() < h.aggression * 0.7 ? dirToTarget : 0;
+        }
+
+        ai.aiWantJump =
+          ai.grounded && (dy < -48 || Math.random() < h.jumpRate * 0.35);
+        ai.aiWantDrop = ai.grounded && ai.y < -10 && dy > 75 && Math.random() < 0.55;
       }
 
-      // Jump decision
-      ai.aiWantJump =
-        ai.grounded &&
-        (target.y < -50 || Math.random() < h.jumpRate * 0.35);
-
-      // Dash gap closer or retreat
       if (
         dist > 155 &&
         dist < 320 &&
@@ -863,8 +894,7 @@ export class ArenaEngine {
         return;
       }
 
-      // Attack in range
-      if (dist < 118 && ai.action === 'idle' && ai.attackCooldown <= 0) {
+      if (dist < 118 && Math.abs(dy) < 82 && ai.action === 'idle' && ai.attackCooldown <= 0) {
         ai.facing = dirToTarget;
         const kind = Math.random() < h.kickRatio ? 'kick' : 'strike';
         this.startAttack(ai, kind);
@@ -880,7 +910,12 @@ export class ArenaEngine {
       }
     }
 
-    if (ai.aiWantJump && (ai.grounded || ai.coyoteTimer > 0) && ai.action !== 'dash') {
+    if (ai.aiWantDrop) {
+      ai.aiWantDrop = false;
+      ai.dropThroughTimer = 0.22;
+      ai.grounded = false;
+      ai.y += 4;
+    } else if (ai.aiWantJump && (ai.grounded || ai.coyoteTimer > 0) && ai.action !== 'dash') {
       ai.aiWantJump = false;
       ai.vy = -ai.stats.jumpForce;
       ai.grounded = false;
@@ -935,6 +970,8 @@ export class ArenaEngine {
 
   private stepActor(actor: FighterActor, defender: FighterActor, dt: number): void {
     actor.attackCooldown = Math.max(0, actor.attackCooldown - dt);
+    actor.dropThroughTimer = Math.max(0, actor.dropThroughTimer - dt);
+    actor.portalCooldown = Math.max(0, actor.portalCooldown - dt);
     actor.comboWindow = Math.max(0, actor.comboWindow - dt);
     if (actor.comboWindow <= 0) actor.comboHits = 0;
 
@@ -942,20 +979,16 @@ export class ArenaEngine {
       actor.stamina = Math.min(actor.maxStamina, actor.stamina + actor.stats.staminaRegen * dt);
     }
 
-    // Damped squash & stretch back to (1, 1)
     actor.scaleX += (1 - actor.scaleX) * Math.min(1, 14 * dt);
     actor.scaleY += (1 - actor.scaleY) * Math.min(1, 14 * dt);
 
-    // Distance-synced walk cycle
     if (actor.grounded && Math.abs(actor.vx) > 25) {
       actor.walkCycle += (Math.abs(actor.vx) * dt) / 28;
     }
 
-    // Action state progression
     if (actor.action !== 'idle' && actor.action !== 'ko') {
       actor.actionTimer += dt;
 
-      // Active hitbox frames for strike/kick
       if (
         (actor.action === 'strike' || actor.action === 'kick') &&
         !actor.hitDidConnect
@@ -980,13 +1013,17 @@ export class ArenaEngine {
       }
     }
 
-    // Gravity & Integration
     const prevY = actor.y;
     actor.vy += GRAVITY_BASE * actor.stats.gravityScale * dt;
     actor.x += actor.vx * dt;
     actor.y += actor.vy * dt;
 
-    // Ground & Elevated Platform Collisions
+    // Ceiling containment
+    if (actor.y < this.stratum.mapLayout.ceilingY + 40) {
+      actor.y = this.stratum.mapLayout.ceilingY + 40;
+      if (actor.vy < 0) actor.vy *= -0.2;
+    }
+
     actor.wasGrounded = actor.grounded;
     actor.grounded = false;
 
@@ -1001,26 +1038,27 @@ export class ArenaEngine {
       actor.vy = 0;
       actor.grounded = true;
       actor.coyoteTimer = 0.11;
-    } else if (actor.vy >= 0) {
-      // One-way elevated flank platforms
-      const onLeft =
-        Math.abs(actor.x - PLATFORM_LEFT_X) <= PLATFORM_HALF_W &&
-        prevY <= PLATFORM_Y + 6 &&
-        actor.y >= PLATFORM_Y;
-      const onRight =
-        Math.abs(actor.x - PLATFORM_RIGHT_X) <= PLATFORM_HALF_W &&
-        prevY <= PLATFORM_Y + 6 &&
-        actor.y >= PLATFORM_Y;
-      if (onLeft || onRight) {
-        actor.y = PLATFORM_Y;
-        if (!actor.wasGrounded && actor.vy > 180) {
-          actor.scaleX = 1.18;
-          actor.scaleY = 0.82;
-          this.spawnDustBurst(actor.x, PLATFORM_Y, 4);
+    } else if (actor.vy >= 0 && actor.dropThroughTimer <= 0) {
+      // Multi-tier Stratum Platforms
+      const platforms = this.stratum.mapLayout.platforms;
+      for (let i = 0; i < platforms.length; i++) {
+        const plat = platforms[i];
+        if (
+          Math.abs(actor.x - plat.x) <= plat.halfW &&
+          prevY <= plat.y + 8 &&
+          actor.y >= plat.y
+        ) {
+          actor.y = plat.y;
+          if (!actor.wasGrounded && actor.vy > 180) {
+            actor.scaleX = 1.18;
+            actor.scaleY = 0.82;
+            this.spawnDustBurst(actor.x, plat.y, 4);
+          }
+          actor.vy = 0;
+          actor.grounded = true;
+          actor.coyoteTimer = 0.11;
+          break;
         }
-        actor.vy = 0;
-        actor.grounded = true;
-        actor.coyoteTimer = 0.11;
       }
     }
 
@@ -1028,6 +1066,37 @@ export class ArenaEngine {
       actor.coyoteTimer = Math.max(0, actor.coyoteTimer - dt);
     } else if (actor.action === 'ko' || actor.action === 'stunned') {
       actor.vx *= Math.pow(0.05, dt);
+    }
+
+    // Linked Warp Portals!
+    if (actor.action !== 'ko' && actor.portalCooldown <= 0) {
+      const portals = this.stratum.mapLayout.portals;
+      for (let i = 0; i < portals.length; i++) {
+        const portal = portals[i];
+        const dxP = actor.x - portal.x;
+        const dyP = actor.y - 38 - portal.y;
+        if (dxP * dxP + dyP * dyP <= 32 * 32) {
+          const dest = portals.find((p) => p.id === portal.targetPortalId);
+          if (dest) {
+            this.spawnRing(portal.x, portal.y, portal.colorHex);
+            this.spawnBurst(portal.x, portal.y, 10, portal.colorHex, 'spark');
+            actor.x = dest.x;
+            actor.y = dest.y + 38;
+            actor.vy = Math.min(actor.vy, -190);
+            actor.grounded = false;
+            actor.portalCooldown = 1.65;
+            actor.scaleX = 0.78;
+            actor.scaleY = 1.25;
+            this.spawnRing(dest.x, dest.y, dest.colorHex);
+            this.spawnBurst(dest.x, dest.y, 12, dest.colorHex, 'spark');
+            if (this.phase === 'playing') {
+              this.spawnCallout(dest.x, dest.y - 52, 'WARP!', dest.colorHex);
+              arenaAudio.playPortal();
+            }
+          }
+          break;
+        }
+      }
     }
 
     // Arena Side Wall Collisions & Stratum Wall Hazards
@@ -1064,7 +1133,6 @@ export class ArenaEngine {
     kind: 'strike' | 'kick'
   ): void {
     if (defender.action === 'ko') return;
-    // Dash grants brief early evasion frames
     if (defender.action === 'dash' && defender.actionTimer < 0.11) return;
 
     const reach = kind === 'kick' ? 104 : 84;
@@ -1076,7 +1144,6 @@ export class ArenaEngine {
 
     attacker.hitDidConnect = true;
 
-    // Check Parry Guard!
     if (
       defender.action === 'parry' &&
       defender.actionTimer <= defender.stats.parryWindow
@@ -1107,7 +1174,6 @@ export class ArenaEngine {
       return;
     }
 
-    // Direct Hit Connects!
     const isHeavy = kind === 'kick' || attacker.comboHits >= 2;
     const baseDmg =
       kind === 'kick' ? attacker.stats.kickDamage : attacker.stats.strikeDamage;
@@ -1121,7 +1187,6 @@ export class ArenaEngine {
     attacker.comboHits += 1;
     attacker.comboWindow = 1.4;
 
-    // Physics Knockback scaled by attacker knockbackPower / defender knockbackResist
     const kbScale = attacker.stats.knockbackPower / defender.stats.knockbackResist;
     const horizKb = (isHeavy ? 470 : 250) * kbScale;
     const vertKb = (isHeavy ? -310 : -140) * kbScale;
@@ -1137,7 +1202,6 @@ export class ArenaEngine {
       defender.actionDuration = 0.24;
     }
 
-    // Weight-scaled juice: hitstop, camera shake, spark burst, callout, audio
     this.hitstopTimer = isHeavy ? 0.058 : 0.032;
     this.trauma = Math.min(1, this.trauma + (isHeavy ? 0.48 : 0.22));
     const impactX = (attacker.x + defender.x) / 2;
@@ -1181,7 +1245,6 @@ export class ArenaEngine {
       }
       if (this.hazardActiveWindow > 0) {
         this.hazardActiveWindow -= dt;
-        // Launch anyone standing near center vent (x in [-70, 70])
         if (Math.random() < 0.7) {
           this.spawnBurst((Math.random() - 0.5) * 90, -4, 2, '#E2E8F0', 'dust');
         }
@@ -1313,45 +1376,53 @@ export class ArenaEngine {
   private updateCamera(dt: number, isTitle: boolean): void {
     const midX = (this.player.x + this.opponent.x) * 0.5;
     const midY = (this.player.y + this.opponent.y) * 0.5 - 95;
-    const span = Math.abs(this.player.x - this.opponent.x);
+    const spanX = Math.abs(this.player.x - this.opponent.x);
+    const spanY = Math.abs(this.player.y - this.opponent.y);
 
-    // On Title screen, frame the live duel cleanly into the right side and slightly higher so the bottom control hint sits over calm dark pit
-    const targetX = isTitle ? midX * 0.45 - 150 : midX * 0.65;
-    const targetY = isTitle ? -70 : clamp(midY, -210, -85);
-    const targetZoom = isTitle ? 0.94 : clamp(1.18 - span / 1550, 0.78, 1.14);
+    const targetX = isTitle ? midX * 0.45 - 150 : midX * 0.62;
+    const minCamY = this.stratum.mapLayout.ceilingY + 120;
+    const targetY = isTitle ? -70 : clamp(midY, minCamY, -85);
+    const targetZoom = isTitle
+      ? 0.92
+      : clamp(1.16 - spanX / 1550 - spanY / 900, 0.66, 1.12);
 
     this.camX += (targetX - this.camX) * Math.min(1, 7 * dt);
     this.camY += (targetY - this.camY) * Math.min(1, 7 * dt);
     this.camZoom += (targetZoom - this.camZoom) * Math.min(1, 5 * dt);
   }
 
-  private recordReplaySnapshot(): void {
-    const toSnap = (a: FighterActor): ReplayActorSnapshot => ({
+  private toPoseSnap(a: FighterActor): RenderableFighterPose {
+    return {
       x: a.x,
       y: a.y,
       vx: a.vx,
       vy: a.vy,
       facing: a.facing,
       grounded: a.grounded,
-      hp: a.hp,
-      maxHp: a.maxHp,
       action: a.action,
-      actionProgress: a.actionDuration > 0 ? clamp(a.actionTimer / a.actionDuration, 0, 1) : 0,
+      actionProgress:
+        a.actionDuration > 0 ? clamp(a.actionTimer / a.actionDuration, 0, 1) : 0,
       hitFlash: a.hitFlashTimer > 0,
       scaleX: a.scaleX,
       scaleY: a.scaleY,
       walkCycle: a.walkCycle,
+      chassisColor: a.chassisColor,
       accentHex: a.accentHex,
+      headgear: a.headgear,
+      backGear: a.backGear,
+      aura: a.aura,
       cyberTier: a.cyberTier,
       scarsCount: a.scarsCount,
       isBoss: a.isBoss,
       isOverlord: a.isOverlord,
       handle: a.handle,
-    });
+    };
+  }
 
+  private recordReplaySnapshot(): void {
     this.replayFrames.push({
-      player: toSnap(this.player),
-      opponent: toSnap(this.opponent),
+      player: this.toPoseSnap(this.player),
+      opponent: this.toPoseSnap(this.opponent),
       camX: this.camX,
       camY: this.camY,
       camZoom: this.camZoom,
@@ -1484,7 +1555,6 @@ export class ArenaEngine {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // 1. Cached Stratum Industrial Background Gradient
     if (
       !this.cachedBgGrad ||
       this.cachedBgStratumId !== this.stratum.id ||
@@ -1500,9 +1570,8 @@ export class ArenaEngine {
     ctx.fillStyle = this.cachedBgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Choose live frame vs replay frame
-    let pSnap: ReplayActorSnapshot;
-    let oSnap: ReplayActorSnapshot;
+    let pSnap: RenderableFighterPose;
+    let oSnap: RenderableFighterPose;
     let camX = this.camX;
     let camY = this.camY;
     let camZoom = this.camZoom;
@@ -1514,89 +1583,45 @@ export class ArenaEngine {
       oSnap = snap.opponent;
       camX = snap.camX;
       camY = snap.camY;
-      camZoom = snap.camZoom * 1.12; // Slightly tighter zoom in slow-mo replay
+      camZoom = snap.camZoom * 1.12;
       trauma = snap.trauma;
     } else {
-      pSnap = {
-        x: this.player.x,
-        y: this.player.y,
-        vx: this.player.vx,
-        vy: this.player.vy,
-        facing: this.player.facing,
-        grounded: this.player.grounded,
-        hp: this.player.hp,
-        maxHp: this.player.maxHp,
-        action: this.player.action,
-        actionProgress:
-          this.player.actionDuration > 0
-            ? clamp(this.player.actionTimer / this.player.actionDuration, 0, 1)
-            : 0,
-        hitFlash: this.player.hitFlashTimer > 0,
-        scaleX: this.player.scaleX,
-        scaleY: this.player.scaleY,
-        walkCycle: this.player.walkCycle,
-        accentHex: this.player.accentHex,
-        cyberTier: this.player.cyberTier,
-        scarsCount: this.player.scarsCount,
-        isBoss: this.player.isBoss,
-        isOverlord: this.player.isOverlord,
-        handle: this.player.handle,
-      };
-      oSnap = {
-        x: this.opponent.x,
-        y: this.opponent.y,
-        vx: this.opponent.vx,
-        vy: this.opponent.vy,
-        facing: this.opponent.facing,
-        grounded: this.opponent.grounded,
-        hp: this.opponent.hp,
-        maxHp: this.opponent.maxHp,
-        action: this.opponent.action,
-        actionProgress:
-          this.opponent.actionDuration > 0
-            ? clamp(this.opponent.actionTimer / this.opponent.actionDuration, 0, 1)
-            : 0,
-        hitFlash: this.opponent.hitFlashTimer > 0,
-        scaleX: this.opponent.scaleX,
-        scaleY: this.opponent.scaleY,
-        walkCycle: this.opponent.walkCycle,
-        accentHex: this.opponent.accentHex,
-        cyberTier: this.opponent.cyberTier,
-        scarsCount: this.opponent.scarsCount,
-        isBoss: this.opponent.isBoss,
-        isOverlord: this.opponent.isOverlord,
-        handle: this.opponent.handle,
-      };
+      pSnap = this.toPoseSnap(this.player);
+      oSnap = this.toPoseSnap(this.opponent);
     }
 
-    // Parallax Spire Structural Ribs
-    this.renderParallaxSpireStructure(ctx, w, h, camX);
+    this.renderParallaxSpireStructure(ctx, w, h, camX, camY);
 
-    // Camera Transform with decaying trauma*trauma shake
     const shakeMag = trauma * trauma * 16;
     const shakeX = (Math.random() * 2 - 1) * shakeMag;
     const shakeY = (Math.random() * 2 - 1) * shakeMag;
     const responsiveScale = Math.min(w / 1060, h / 620) * camZoom;
 
     ctx.save();
-    ctx.translate(w * 0.5 + shakeX, h * 0.68 + shakeY);
+    ctx.translate(w * 0.5 + shakeX, h * 0.72 + shakeY);
     ctx.scale(responsiveScale, responsiveScale);
     ctx.translate(-camX, -camY);
 
-    // 2. Arena Geometry & Stratum Hazards
     this.renderArenaGeometry(ctx);
+    this.renderPortals(ctx);
+    this.renderHealPickups(ctx);
 
-    // 3. Fighters
-    this.renderFighter(ctx, oSnap, false);
-    this.renderFighter(ctx, pSnap, true);
+    drawArticulatedFighter(ctx, oSnap, {
+      showTag: this.phase === 'playing' && !this.replayPlaying,
+      tagText: oSnap.handle,
+      timeSec: this.animClock,
+    });
+    drawArticulatedFighter(ctx, pSnap, {
+      showTag: this.phase === 'playing' && !this.replayPlaying,
+      tagText: 'YOU',
+      timeSec: this.animClock,
+    });
 
-    // 4. Pooled Particles & Callouts (when not in replay, or keep crisp)
     this.renderParticles(ctx);
     this.renderCallouts(ctx);
 
     ctx.restore();
 
-    // 5. Slow-Motion Replay Cinematic Frame Overlay
     if (this.replayPlaying) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
       ctx.fillRect(0, 0, w, 54);
@@ -1614,9 +1639,8 @@ export class ArenaEngine {
       );
     }
 
-    // Subtle critical low-HP peripheral vignette in active combat
     if (this.phase === 'playing' && !this.replayPlaying && this.player.hp <= 28) {
-      const pulse = 0.14 + Math.sin(performance.now() * 0.008) * 0.06;
+      const pulse = 0.14 + Math.sin(this.animClock * 6) * 0.06;
       const vig = ctx.createRadialGradient(w / 2, h / 2, h * 0.25, w / 2, h / 2, w * 0.72);
       vig.addColorStop(0, 'rgba(239, 68, 68, 0)');
       vig.addColorStop(1, `rgba(239, 68, 68, ${pulse.toFixed(3)})`);
@@ -1631,21 +1655,21 @@ export class ArenaEngine {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    camX: number
+    camX: number,
+    camY: number
   ): void {
-    const parallax = -camX * 0.18;
+    const parallaxX = -camX * 0.18;
+    const parallaxY = (-camY * 0.15) % 160;
     ctx.save();
-    // Distant structural vertical girders of The Spire
     ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
     for (let i = -3; i <= 3; i++) {
-      const gx = w * 0.5 + i * 240 + parallax;
+      const gx = w * 0.5 + i * 240 + parallaxX;
       ctx.fillRect(gx - 18, 0, 36, h);
     }
-    // Cross trusses
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let y = 80; y < h; y += 160) {
+    for (let y = parallaxY; y < h; y += 160) {
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);
     }
@@ -1655,16 +1679,15 @@ export class ArenaEngine {
 
   private renderArenaGeometry(ctx: CanvasRenderingContext2D): void {
     const accent = this.stratum.accentHex;
+    const wallTop = this.stratum.mapLayout.ceilingY;
 
     // Main Pit Deck
     ctx.fillStyle = this.stratum.floorHex;
     ctx.fillRect(-ARENA_HALF_W - 40, 0, (ARENA_HALF_W + 40) * 2, 160);
 
-    // Top steel trim line
     ctx.fillStyle = accent;
     ctx.fillRect(-ARENA_HALF_W, 0, ARENA_HALF_W * 2, 4);
 
-    // Deck grid markings
     ctx.strokeStyle = 'rgba(255,255,255,0.06)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1674,7 +1697,6 @@ export class ArenaEngine {
     }
     ctx.stroke();
 
-    // Center Ring Marker
     ctx.strokeStyle = `${accent}55`;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1682,44 +1704,54 @@ export class ArenaEngine {
     ctx.lineTo(75, 2);
     ctx.stroke();
 
-    // Elevated Flanking Platforms
-    for (const px of [PLATFORM_LEFT_X, PLATFORM_RIGHT_X]) {
-      ctx.fillStyle = '#1E2430';
-      ctx.fillRect(px - PLATFORM_HALF_W, PLATFORM_Y, PLATFORM_HALF_W * 2, 12);
-      ctx.fillStyle = accent;
-      ctx.fillRect(px - PLATFORM_HALF_W, PLATFORM_Y, PLATFORM_HALF_W * 2, 3);
-      // Support struts
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
-      ctx.fillRect(px - PLATFORM_HALF_W + 12, PLATFORM_Y + 12, 8, -PLATFORM_Y - 12);
-      ctx.fillRect(px + PLATFORM_HALF_W - 20, PLATFORM_Y + 12, 8, -PLATFORM_Y - 12);
-    }
+    // Multi-Tier Platforms from Stratum Map Layout
+    const platforms = this.stratum.mapLayout.platforms;
+    for (let i = 0; i < platforms.length; i++) {
+      const plat = platforms[i];
+      ctx.fillStyle = plat.tier >= 3 ? '#242C3D' : '#1E2430';
+      ctx.fillRect(plat.x - plat.halfW, plat.y, plat.halfW * 2, 12);
+      ctx.fillStyle = plat.tier >= 3 ? '#FBBF24' : accent;
+      ctx.fillRect(plat.x - plat.halfW, plat.y, plat.halfW * 2, 3);
 
-    // Perimeter Arena Boundary Pillars / Hazard Walls
-    for (const side of [-1, 1]) {
-      const wx = side * ARENA_HALF_W;
-      ctx.fillStyle = '#141820';
-      ctx.fillRect(side === -1 ? wx - 36 : wx, -320, 36, 320);
+      // Vertical Spire support pylons on lower tiers
+      if (plat.tier === 1) {
+        ctx.fillStyle = 'rgba(255,255,255,0.05)';
+        ctx.fillRect(plat.x - plat.halfW + 12, plat.y + 12, 8, -plat.y - 12);
+        ctx.fillRect(plat.x + plat.halfW - 20, plat.y + 12, 8, -plat.y - 12);
+      }
 
-      if (this.stratum.hazard === 'mag_walls') {
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillRect(side === -1 ? wx - 4 : wx, -280, 4, 280);
-      } else if (this.stratum.hazard === 'laser_walls') {
-        ctx.fillStyle = '#F43F5E';
-        ctx.fillRect(side === -1 ? wx - 5 : wx, -260, 5, 260);
-      } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.14)';
-        ctx.fillRect(side === -1 ? wx - 2 : wx, -260, 2, 260);
+      if (plat.label) {
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(plat.label, plat.x, plat.y + 24);
       }
     }
 
-    // Steam Vent Telegraph on Stratum 2
+    // Perimeter Arena Boundary Pillars / Hazard Walls extending to Ceiling
+    for (const side of [-1, 1]) {
+      const wx = side * ARENA_HALF_W;
+      ctx.fillStyle = '#141820';
+      ctx.fillRect(side === -1 ? wx - 36 : wx, wallTop, 36, -wallTop);
+
+      if (this.stratum.hazard === 'mag_walls') {
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(side === -1 ? wx - 4 : wx, wallTop + 20, 4, -wallTop - 20);
+      } else if (this.stratum.hazard === 'laser_walls') {
+        ctx.fillStyle = '#F43F5E';
+        ctx.fillRect(side === -1 ? wx - 5 : wx, wallTop + 20, 5, -wallTop - 20);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillRect(side === -1 ? wx - 2 : wx, wallTop + 20, 2, -wallTop - 20);
+      }
+    }
+
     if (this.stratum.hazard === 'steam_vents') {
       const warning = this.hazardTimer < 0.8 || this.hazardActiveWindow > 0;
       ctx.fillStyle = warning ? '#FB923C' : '#334155';
       ctx.fillRect(-52, -3, 104, 5);
     }
 
-    // Apex Shockwave Telegraph on Stratum 7
     if (this.stratum.hazard === 'apex_shock' && this.hazardTimer < 0.9) {
       ctx.strokeStyle = '#FBBF24';
       ctx.lineWidth = 3;
@@ -1730,187 +1762,151 @@ export class ArenaEngine {
     }
   }
 
-  private renderFighter(
-    ctx: CanvasRenderingContext2D,
-    f: ReplayActorSnapshot,
-    isPlayerSide: boolean
-  ): void {
-    ctx.save();
-    ctx.translate(f.x, f.y);
+  private renderPortals(ctx: CanvasRenderingContext2D): void {
+    const portals = this.stratum.mapLayout.portals;
+    const t = this.animClock;
+    for (let i = 0; i < portals.length; i++) {
+      const p = portals[i];
+      ctx.save();
+      ctx.translate(p.x, p.y);
 
-    // Ground shadow
-    const shadowScale = clamp(1 - Math.abs(f.y) / 280, 0.35, 1);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 24 * shadowScale, 5 * shadowScale, 0, 0, Math.PI * 2);
-    ctx.fill();
+      // Outer portal glow fill
+      ctx.fillStyle = `${p.colorHex}22`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 20, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Scale for squash-and-stretch + facing
-    ctx.scale(f.facing * f.scaleX, f.scaleY);
+      // Spinning dashed inner ring
+      ctx.save();
+      ctx.rotate(t * 2.5);
+      ctx.strokeStyle = p.colorHex;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
 
-    // KO topple rotation
-    if (f.action === 'ko') {
-      ctx.translate(0, -18);
-      ctx.rotate(-Math.PI * 0.48);
-      ctx.translate(0, 18);
-    }
-
-    const bodyColor = f.hitFlash
-      ? '#FFFFFF'
-      : f.action === 'stunned'
-      ? '#94A3B8'
-      : isPlayerSide
-      ? '#E2E8F0'
-      : '#CBD5E1';
-    const accent = f.hitFlash ? '#FFFFFF' : f.accentHex;
-    const lean = clamp(f.vx * 0.0007, -0.22, 0.22);
-
-    ctx.rotate(lean);
-
-    // Dynamic stride angles
-    const stride = f.grounded ? Math.sin(f.walkCycle) * 0.55 : 0.35;
-    const isStriking = f.action === 'strike';
-    const isKicking = f.action === 'kick';
-    const isParry = f.action === 'parry';
-
-    // Hip & Shoulder joints
-    const hipY = -36;
-    const shoulderY = -66;
-
-    // Back Leg
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(-3, hipY);
-    ctx.lineTo(-10 - stride * 18, -18);
-    ctx.lineTo(-12 - stride * 24, -2);
-    ctx.stroke();
-
-    // Front Leg (or High Kick extension!)
-    ctx.strokeStyle = f.cyberTier >= 2 ? accent : bodyColor;
-    ctx.lineWidth = 7.5;
-    ctx.beginPath();
-    ctx.moveTo(3, hipY);
-    if (isKicking) {
-      const kickExt = Math.sin(clamp(f.actionProgress * 1.4, 0, 1) * Math.PI);
-      ctx.lineTo(20 + kickExt * 24, hipY - 10 - kickExt * 14);
-      ctx.lineTo(34 + kickExt * 42, hipY - 12 - kickExt * 26);
-    } else {
-      ctx.lineTo(8 + stride * 18, -18);
-      ctx.lineTo(10 + stride * 24, -2);
-    }
-    ctx.stroke();
-
-    // Torso Chassis
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(0, hipY);
-    ctx.lineTo(2, shoulderY);
-    ctx.stroke();
-
-    // Core Reactor / Chest Plate Accent
-    ctx.fillStyle = accent;
-    ctx.fillRect(-3, shoulderY + 7, 10, 12);
-
-    // Back Arm
-    ctx.strokeStyle = bodyColor;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(-2, shoulderY + 3);
-    ctx.lineTo(-14, shoulderY + 18);
-    ctx.lineTo(-6, shoulderY + 28);
-    ctx.stroke();
-
-    // Head & Visor
-    ctx.fillStyle = bodyColor;
-    ctx.beginPath();
-    ctx.arc(3, shoulderY - 15, 11.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cyber Visor Eye slit
-    ctx.fillStyle = accent;
-    ctx.fillRect(4, shoulderY - 18, 9, 4);
-
-    // Scars rendered visually on helmet/chassis ("Scars Over Cutscenes")
-    if (f.scarsCount > 0 && !f.hitFlash) {
-      ctx.strokeStyle = '#EF4444';
+      // Core ellipse border
+      ctx.strokeStyle = '#F8FAFC';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-2, shoulderY - 22);
-      ctx.lineTo(3, shoulderY - 13);
-      if (f.scarsCount >= 3) {
-        ctx.moveTo(-4, shoulderY + 12);
-        ctx.lineTo(5, shoulderY + 20);
-      }
-      ctx.stroke();
-    }
-
-    // Overlord / Boss Crown Silhouette
-    if (f.isOverlord || f.isBoss) {
-      ctx.fillStyle = f.isOverlord ? '#FBBF24' : accent;
-      ctx.beginPath();
-      ctx.moveTo(-6, shoulderY - 26);
-      ctx.lineTo(-2, shoulderY - 35);
-      ctx.lineTo(3, shoulderY - 27);
-      ctx.lineTo(8, shoulderY - 36);
-      ctx.lineTo(11, shoulderY - 26);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Front Striking Arm + Cybernetic Gauntlet
-    ctx.strokeStyle = f.cyberTier >= 1 ? accent : bodyColor;
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.moveTo(4, shoulderY + 3);
-    if (isStriking) {
-      const punchExt = Math.sin(clamp(f.actionProgress * 1.5, 0, 1) * Math.PI);
-      const reachX = 18 + punchExt * 44;
-      ctx.lineTo(14 + punchExt * 16, shoulderY + 4);
-      ctx.lineTo(reachX, shoulderY + 2);
+      ctx.ellipse(0, 0, 12, 22, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Heavy Gauntlet Fist
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(reachX + 3, shoulderY + 2, 6 + f.cyberTier, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (isParry) {
-      ctx.lineTo(16, shoulderY + 12);
-      ctx.lineTo(18, shoulderY - 2);
-      ctx.stroke();
-
-      // Illuminated Kinetic Parry Shield Arc
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(12, shoulderY + 8, 28, -Math.PI * 0.42, Math.PI * 0.42);
-      ctx.stroke();
-    } else {
-      ctx.lineTo(14, shoulderY + 15);
-      ctx.lineTo(20, shoulderY + 6);
-      ctx.stroke();
-
-      if (f.cyberTier >= 1) {
-        ctx.fillStyle = accent;
-        ctx.beginPath();
-        ctx.arc(21, shoulderY + 5, 4.5 + f.cyberTier * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
-
-    // Subtle overhead player/boss tag in combat (kept crisp & unboxed)
-    if (this.phase === 'playing' && !this.replayPlaying) {
-      ctx.save();
-      ctx.font = '700 10px "JetBrains Mono", monospace';
+      // Portal destination label
+      ctx.font = '700 9px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = isPlayerSide ? '#F59E0B' : 'rgba(226, 232, 240, 0.72)';
-      ctx.fillText(isPlayerSide ? 'YOU' : f.handle, f.x, f.y - 102);
+      ctx.fillStyle = p.colorHex;
+      ctx.fillText(p.label, 0, -36);
+
+      ctx.restore();
+    }
+  }
+
+  private spawnHealPickup(): void {
+    const candidates: { x: number; y: number }[] = [
+      { x: 0, y: -32 },
+      { x: -165, y: -32 },
+      { x: 165, y: -32 },
+    ];
+    const platforms = this.stratum.mapLayout.platforms;
+    for (let i = 0; i < platforms.length; i++) {
+      candidates.push({ x: platforms[i].x, y: platforms[i].y - 32 });
+    }
+    const spot = candidates[Math.floor(Math.random() * candidates.length)];
+    this.healPickups.push({
+      x: spot.x,
+      y: spot.y,
+      amount: 22,
+      life: 0,
+      maxLife: 16,
+    });
+    this.spawnRing(spot.x, spot.y, '#10B981');
+    this.spawnCallout(spot.x, spot.y - 26, 'REPAIR +22', '#34D399');
+  }
+
+  private updateHealPickups(dt: number): void {
+    this.healSpawnTimer -= dt;
+    if (this.healSpawnTimer <= 0) {
+      this.healSpawnTimer = 9.5 + Math.random() * 2.5;
+      if (this.healPickups.length < 2) {
+        this.spawnHealPickup();
+      }
+    }
+
+    const actors = [this.player, this.opponent];
+    for (let i = this.healPickups.length - 1; i >= 0; i--) {
+      const h = this.healPickups[i];
+      h.life += dt;
+      if (h.life >= h.maxLife) {
+        this.healPickups.splice(i, 1);
+        continue;
+      }
+
+      let collected = false;
+      for (let aIdx = 0; aIdx < actors.length; aIdx++) {
+        const actor = actors[aIdx];
+        if (actor.action === 'ko' || actor.hp <= 0 || actor.hp >= actor.maxHp) {
+          continue;
+        }
+        const dx = Math.abs(actor.x - h.x);
+        const dy = Math.abs(actor.y - 38 - h.y);
+        if (dx <= 34 && dy <= 42) {
+          const healed = Math.min(h.amount, actor.maxHp - actor.hp);
+          actor.hp += healed;
+          this.spawnBurst(h.x, h.y, 12, '#34D399', 'spark');
+          this.spawnRing(h.x, h.y, '#10B981');
+          this.spawnCallout(actor.x, actor.y - 92, `HEAL +${Math.round(healed)}`, '#34D399');
+          arenaAudio.playHeal();
+          this.healPickups.splice(i, 1);
+          collected = true;
+          break;
+        }
+      }
+      if (collected) continue;
+    }
+  }
+
+  private renderHealPickups(ctx: CanvasRenderingContext2D): void {
+    if (this.healPickups.length === 0) return;
+    const t = this.animClock;
+    for (let i = 0; i < this.healPickups.length; i++) {
+      const h = this.healPickups[i];
+      const bob = Math.sin(t * 4 + i * 1.7) * 5;
+      const pulse = 1 + Math.sin(t * 5) * 0.08;
+      const blink = h.maxLife - h.life < 3 && Math.floor(t * 10) % 2 === 0;
+      if (blink) continue;
+
+      ctx.save();
+      ctx.translate(h.x, h.y + bob);
+      ctx.scale(pulse, pulse);
+
+      // Soft emerald outer halo
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.2)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core capsule
+      ctx.fillStyle = '#064E3B';
+      ctx.strokeStyle = '#34D399';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crisp medical cross
+      ctx.fillStyle = '#ECFDF5';
+      ctx.fillRect(-2.5, -7.5, 5, 15);
+      ctx.fillRect(-7.5, -2.5, 15, 5);
+
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#34D399';
+      ctx.fillText(`+${h.amount} HP`, 0, -20);
+
       ctx.restore();
     }
   }

@@ -17,10 +17,16 @@ import {
   decodeChallengeDNA,
   pickStratumOpponent,
   prepareDoubleDown,
+  unlockCustomChroma,
+  unlockOrEquipAccessory,
+  unlockOrEquipColor,
   unlockOrEquipRig,
 } from './game/rules';
 import type {
+  AuraId,
+  BackAccessoryId,
   GamePhase,
+  HeadAccessoryId,
   HudLiveState,
   MatchResultSnapshot,
   PhysicsTuning,
@@ -40,6 +46,16 @@ function loadSaveData(): PlayerSaveData {
       ...DEFAULT_SAVE_DATA,
       ...parsed,
       tuning: { ...DEFAULT_SAVE_DATA.tuning, ...(parsed.tuning ?? {}) },
+      appearance: {
+        ...DEFAULT_SAVE_DATA.appearance,
+        ...(parsed.appearance ?? {}),
+      },
+      unlockedAccessories: Array.isArray(parsed.unlockedAccessories)
+        ? parsed.unlockedAccessories
+        : DEFAULT_SAVE_DATA.unlockedAccessories,
+      unlockedColors: Array.isArray(parsed.unlockedColors)
+        ? parsed.unlockedColors
+        : DEFAULT_SAVE_DATA.unlockedColors,
       lineage: { ...DEFAULT_SAVE_DATA.lineage, ...(parsed.lineage ?? {}) },
       heuristic: { ...DEFAULT_SAVE_DATA.heuristic, ...(parsed.heuristic ?? {}) },
     };
@@ -218,6 +234,7 @@ export default function App() {
       handleStartNormalMatch();
     } else {
       document.body.dataset.state = 'title';
+      engine.initExhibitionDuel(saveRef.current.currentStratum);
     }
 
     return () => {
@@ -267,6 +284,7 @@ export default function App() {
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
   };
 
   const handleDoubleDown = () => {
@@ -384,6 +402,9 @@ export default function App() {
           onClose={() => setShowSpire(false)}
           onSelectStratum={(stratumId) => {
             setSave((prev) => ({ ...prev, currentStratum: stratumId }));
+            if (phaseRef.current === 'title') {
+              engineRef.current?.initExhibitionDuel(stratumId);
+            }
           }}
           onFightStratumRival={(stratumId) => {
             const next = { ...save, currentStratum: stratumId };
@@ -395,7 +416,7 @@ export default function App() {
         />
       )}
 
-      {/* Rig Workshop & Lineage Drawer */}
+      {/* Rig Workshop & Customizer Drawer */}
       {showArmory && (
         <ArmoryModal
           save={save}
@@ -417,6 +438,29 @@ export default function App() {
               ...prev,
               lineage: { ...prev.lineage, equippedTrophy: trophy },
             }));
+          }}
+          onSelectOrUnlockColor={(kind, hex) => {
+            const res = unlockOrEquipColor(save, kind, hex);
+            if (res.ok) {
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
+            }
+          }}
+          onUnlockCustomChroma={() => {
+            const res = unlockCustomChroma(save);
+            if (res.ok) {
+              setSave(res.nextSave);
+            }
+          }}
+          onSelectOrUnlockAccessory={(
+            category: 'head' | 'back' | 'aura',
+            id: HeadAccessoryId | BackAccessoryId | AuraId
+          ) => {
+            const res = unlockOrEquipAccessory(save, category, id);
+            if (res.ok) {
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
+            }
           }}
         />
       )}

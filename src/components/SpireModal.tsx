@@ -67,12 +67,14 @@ export const SpireModal: React.FC<SpireModalProps> = ({
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2.5 text-xs font-mono-tabular text-slate-400 mb-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular text-slate-400 mb-0.5">
                     <span style={{ color: s.accentHex }} className="font-bold">
                       STRATUM 0{s.id}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{s.slotCapLabel}</span>
+                    <span>{s.mapLayout.heightTiers} Floors</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{s.mapLayout.portals.length} Portals</span>
                     <span aria-hidden="true">·</span>
                     <span>{s.hazardLabel}</span>
                   </div>

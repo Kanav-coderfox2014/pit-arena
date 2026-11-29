@@ -252,7 +252,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           </div>
         ) : (
           <div className="hidden sm:block">
-            A/D Move · W Jump · J Strike · K Kick · L Dash · Space Parry
+            A/D Move · W Jump · S Drop · J Strike · K Kick · L Dash · Space Parry
           </div>
         )}
       </div>

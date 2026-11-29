@@ -1,6 +1,38 @@
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
-export type RigId = 'striker' | 'juggernaut' | 'acrobat' | 'duelist';
+export type RigId =
+  | 'striker'
+  | 'juggernaut'
+  | 'acrobat'
+  | 'duelist'
+  | 'berserker'
+  | 'phantom'
+  | 'warden';
+
+export type HeadAccessoryId =
+  | 'none'
+  | 'horned_helm'
+  | 'samurai_crest'
+  | 'mohawk_fin'
+  | 'halo_ring'
+  | 'spire_crown';
+
+export type BackAccessoryId =
+  | 'none'
+  | 'tattered_scarf'
+  | 'jet_wings'
+  | 'plasma_thrusters'
+  | 'spiked_mantle';
+
+export type AuraId = 'none' | 'ember_sparks' | 'arc_static' | 'void_ring';
+
+export interface FighterAppearance {
+  chassisColor: string;
+  accentColor: string;
+  headgear: HeadAccessoryId;
+  backGear: BackAccessoryId;
+  aura: AuraId;
+}
 
 export type ArenaHazardType =
   | 'none'
@@ -10,6 +42,30 @@ export type ArenaHazardType =
   | 'low_gravity'
   | 'laser_walls'
   | 'apex_shock';
+
+export interface ArenaPlatform {
+  x: number;
+  y: number; // Negative = above main floor (y = 0)
+  halfW: number;
+  tier: number; // 1 = low, 2 = mid, 3 = high, 4 = apex
+  label?: string;
+}
+
+export interface ArenaPortal {
+  id: string;
+  x: number;
+  y: number; // Center Y above floor/platform (e.g. -42 or platform.y - 42)
+  targetPortalId: string;
+  colorHex: string;
+  label: string;
+}
+
+export interface StratumMapLayout {
+  ceilingY: number;
+  heightTiers: number;
+  platforms: ArenaPlatform[];
+  portals: ArenaPortal[];
+}
 
 export interface PhysicsTuning {
   /** 0 (top-heavy fast lean) to 100 (low-slung anti-knockback stability) */
@@ -79,6 +135,7 @@ export interface StratumDefinition {
   bossTitle: string;
   bossRig: RigId;
   bossHeuristic: HeuristicProfile;
+  mapLayout: StratumMapLayout;
 }
 
 export interface RivalFighter {
@@ -94,6 +151,7 @@ export interface RivalFighter {
   scarsCount: number;
   trophyHeld: string | null;
   accentColor: string;
+  appearance?: FighterAppearance;
   isBoss?: boolean;
   isFriendChallenge?: boolean;
 }
@@ -124,6 +182,9 @@ export interface PlayerSaveData {
   rigId: RigId;
   unlockedRigs: RigId[];
   tuning: PhysicsTuning;
+  appearance: FighterAppearance;
+  unlockedAccessories: string[];
+  unlockedColors: string[];
   lineage: LimbLineage;
   unlockedTrophies: string[];
   heuristic: HeuristicProfile;
@@ -168,6 +229,7 @@ export interface ChallengeDNA {
   c: 0 | 1 | 2 | 3; // cyberLimbTier
   sc: number; // scarsCount
   tr: string | null; // trophy
+  ap?: [string, string, HeadAccessoryId, BackAccessoryId, AuraId]; // custom appearance
 }
 
 export interface HudLiveState {

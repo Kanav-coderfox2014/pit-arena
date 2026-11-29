@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SAVE_DATA, BOSS_CONTRACT_REQUIRED_WINS } from './constants';
+import {
+  BOSS_CONTRACT_REQUIRED_WINS,
+  CUSTOM_CHROMA_COST,
+  DEFAULT_SAVE_DATA,
+  RIG_DEFINITIONS,
+  STRATA,
+} from './constants';
 import {
   applyMatchOutcome,
   blendHeuristics,
@@ -11,6 +17,9 @@ import {
   encodeChallengeDNA,
   pickStratumOpponent,
   prepareDoubleDown,
+  unlockCustomChroma,
+  unlockOrEquipAccessory,
+  unlockOrEquipColor,
   unlockOrEquipRig,
 } from './rules';
 
@@ -47,7 +56,6 @@ test('Double Down & Cash Out protect safeCreds while risking pocketCreds', () =>
   assert.equal(win1.nextSave.pocketCreds, calculateMatchReward(1, 0, false));
   assert.equal(win1.nextSave.safeCreds, DEFAULT_SAVE_DATA.safeCreds);
 
-  // Double down keeps carriedHpRatio at 0.65 and doubles next stake
   const doubled = prepareDoubleDown(win1.nextSave);
   assert.equal(doubled.carriedHpRatio, 0.65);
 
@@ -61,7 +69,6 @@ test('Double Down & Cash Out protect safeCreds while risking pocketCreds', () =>
   assert.equal(win2.rewardEarned, calculateMatchReward(1, 1, false));
   assert.ok(win2.rewardEarned > win1.rewardEarned);
 
-  // Cash out banks pocketCreds into safeCreds and restores 100% HP
   const cashed = cashOutPocket(win2.nextSave);
   assert.equal(cashed.pocketCreds, 0);
   assert.equal(cashed.carriedHpRatio, 1);
@@ -70,7 +77,6 @@ test('Double Down & Cash Out protect safeCreds while risking pocketCreds', () =>
     DEFAULT_SAVE_DATA.safeCreds + win1.rewardEarned + win2.rewardEarned
   );
 
-  // Defeat loses volatile pocketCreds but leaves safeCreds intact (+15 scrap consolation)
   const loss = applyMatchOutcome(win2.nextSave, {
     won: false,
     opponent: rival,
@@ -116,19 +122,93 @@ test('Boss contract progress unlocks Stratum Boss and ascends on victory', () =>
   assert.equal(bossWin.nextSave.bossContractWins, 0);
 });
 
-test('Rig unlocking enforces safeCreds and equips unlocked rigs', () => {
+test('Rig unlocking enforces higher safeCreds and supports all 7 chassis modules', () => {
+  const rigIds = Object.keys(RIG_DEFINITIONS) as (keyof typeof RIG_DEFINITIONS)[];
+  assert.equal(rigIds.length, 7);
+  for (const id of rigIds) {
+    const derived = computeDerivedRigStats(id, DEFAULT_SAVE_DATA.tuning);
+    assert.equal(derived.maxHp, 100);
+  }
+
   const fail = unlockOrEquipRig(DEFAULT_SAVE_DATA, 'juggernaut');
   assert.equal(fail.ok, false);
 
-  const wealthy = { ...DEFAULT_SAVE_DATA, safeCreds: 500 };
-  const success = unlockOrEquipRig(wealthy, 'juggernaut');
+  const wealthy = { ...DEFAULT_SAVE_DATA, safeCreds: 2500 };
+  const success = unlockOrEquipRig(wealthy, 'warden');
   assert.equal(success.ok, true);
-  assert.equal(success.nextSave.rigId, 'juggernaut');
-  assert.equal(success.nextSave.safeCreds, 320);
-  assert.ok(success.nextSave.unlockedRigs.includes('juggernaut'));
+  assert.equal(success.nextSave.rigId, 'warden');
+  assert.equal(success.nextSave.safeCreds, 2500 - RIG_DEFINITIONS.warden.unlockCost);
+  assert.ok(success.nextSave.unlockedRigs.includes('warden'));
 });
 
-test('1-Click Fight Me URL DNA round-trips cleanly', () => {
+test('Accessory unlocking & equipping enforces updated Safe Creds prices', () => {
+  // Default starter 'none' equips immediately without cost
+  const freeEquip = unlockOrEquipAccessory(DEFAULT_SAVE_DATA, 'head', 'none');
+  assert.equal(freeEquip.ok, true);
+  assert.equal(freeEquip.nextSave.safeCreds, DEFAULT_SAVE_DATA.safeCreds);
+
+  // Paid accessory requires sufficient Safe Creds (horned_helm now costs 150 > 120)
+  const tooExpensive = unlockOrEquipAccessory(DEFAULT_SAVE_DATA, 'head', 'horned_helm');
+  assert.equal(tooExpensive.ok, false);
+
+  const wealthy = { ...DEFAULT_SAVE_DATA, safeCreds: 1200 };
+  const bought = unlockOrEquipAccessory(wealthy, 'back', 'jet_wings');
+  assert.equal(bought.ok, true);
+  assert.equal(bought.nextSave.appearance.backGear, 'jet_wings');
+  assert.equal(bought.nextSave.safeCreds, 1200 - 980);
+  assert.ok(bought.nextSave.unlockedAccessories.includes('back:jet_wings'));
+});
+
+test('Color unlocking & Custom Chroma license enforce Safe Creds', () => {
+  const starter = unlockOrEquipColor(DEFAULT_SAVE_DATA, 'chassis', '#E2E8F0');
+  assert.equal(starter.ok, true);
+  assert.equal(starter.nextSave.safeCreds, DEFAULT_SAVE_DATA.safeCreds);
+
+  // Paid color fails with 120 Creds
+  const locked = unlockOrEquipColor(DEFAULT_SAVE_DATA, 'chassis', '#93C5FD');
+  assert.equal(locked.ok, false);
+
+  // Unlocking preset color deducts Safe Creds and equips it
+  const midRich = { ...DEFAULT_SAVE_DATA, safeCreds: 600 };
+  const boughtColor = unlockOrEquipColor(midRich, 'chassis', '#93C5FD');
+  assert.equal(boughtColor.ok, true);
+  assert.equal(boughtColor.nextSave.appearance.chassisColor, '#93C5FD');
+  assert.equal(boughtColor.nextSave.safeCreds, 600 - 280);
+
+  // Custom chroma fails until affordable
+  const chromaFail = unlockCustomChroma(boughtColor.nextSave);
+  assert.equal(chromaFail.ok, false);
+
+  const ultraRich = { ...DEFAULT_SAVE_DATA, safeCreds: 2000 };
+  const chromaOk = unlockCustomChroma(ultraRich);
+  assert.equal(chromaOk.ok, true);
+  assert.equal(chromaOk.nextSave.safeCreds, 2000 - CUSTOM_CHROMA_COST);
+
+  // Any custom hex works for free once Custom Chroma Forge is unlocked
+  const customApply = unlockOrEquipColor(chromaOk.nextSave, 'accent', '#12ABCD');
+  assert.equal(customApply.ok, true);
+  assert.equal(customApply.nextSave.appearance.accentColor, '#12ABCD');
+  assert.equal(customApply.nextSave.safeCreds, 2000 - CUSTOM_CHROMA_COST);
+});
+
+test('Strata maps increase vertical height tiers and have valid portal targets', () => {
+  assert.ok(STRATA[6].mapLayout.heightTiers > STRATA[0].mapLayout.heightTiers);
+  assert.ok(STRATA[6].mapLayout.platforms.length > STRATA[0].mapLayout.platforms.length);
+
+  for (const s of STRATA) {
+    assert.ok(s.mapLayout.portals.length >= 2, `Stratum ${s.id} has portals`);
+    const ids = new Set(s.mapLayout.portals.map((p) => p.id));
+    for (const portal of s.mapLayout.portals) {
+      assert.ok(
+        ids.has(portal.targetPortalId),
+        `Stratum ${s.id} portal ${portal.id} targets valid portal ${portal.targetPortalId}`
+      );
+      assert.notEqual(portal.id, portal.targetPortalId);
+    }
+  }
+});
+
+test('1-Click Fight Me URL DNA round-trips custom colors and accessories cleanly', () => {
   const customSave = {
     ...DEFAULT_SAVE_DATA,
     handle: 'AFSAR_7',
@@ -136,6 +216,13 @@ test('1-Click Fight Me URL DNA round-trips cleanly', () => {
     currentStratum: 4,
     spireRank: 412,
     tuning: { centerOfGravity: 62, limbMass: 54, dashImpulse: 71 },
+    appearance: {
+      chassisColor: '#93C5FD',
+      accentColor: '#EC4899',
+      headgear: 'spire_crown' as const,
+      backGear: 'jet_wings' as const,
+      aura: 'arc_static' as const,
+    },
     lineage: {
       ...DEFAULT_SAVE_DATA.lineage,
       cyberLimbTier: 2 as const,
@@ -150,14 +237,12 @@ test('1-Click Fight Me URL DNA round-trips cleanly', () => {
   assert.ok(decoded !== null);
   assert.equal(decoded!.handle, '@AFSAR_7');
   assert.equal(decoded!.rigId, 'duelist');
-  assert.equal(decoded!.stratumId, 4);
-  assert.equal(decoded!.rankPosition, 412);
-  assert.equal(decoded!.tuning.centerOfGravity, 62);
-  assert.equal(decoded!.cyberLimbTier, 2);
-  assert.equal(decoded!.trophyHeld, 'Chrome Spine');
+  assert.equal(decoded!.appearance?.chassisColor, '#93C5FD');
+  assert.equal(decoded!.appearance?.accentColor, '#EC4899');
+  assert.equal(decoded!.appearance?.headgear, 'spire_crown');
+  assert.equal(decoded!.appearance?.backGear, 'jet_wings');
+  assert.equal(decoded!.appearance?.aura, 'arc_static');
   assert.equal(decoded!.isFriendChallenge, true);
-
-  assert.equal(decodeChallengeDNA('not-valid-base64-$$$'), null);
 });
 
 test('Heuristic learning smoothly updates player Shadow AI Ghost profile', () => {

@@ -1,4 +1,8 @@
 import type {
+  AuraId,
+  BackAccessoryId,
+  FighterAppearance,
+  HeadAccessoryId,
   PlayerSaveData,
   RigId,
   RivalFighter,
@@ -9,6 +13,67 @@ export const BOSS_CONTRACT_REQUIRED_WINS = 3;
 export const ROUND_DURATION_SECONDS = 75;
 export const OVERLORD_HANDLE = 'VEX_PRIME';
 export const OVERLORD_TITLE = 'Reigning Apex Overlord';
+
+export const CUSTOM_CHROMA_COST = 1200;
+
+export interface ColorPreset {
+  name: string;
+  hex: string;
+  cost: number;
+}
+
+export const CHASSIS_COLOR_PRESETS: ColorPreset[] = [
+  { name: 'Forge Steel', hex: '#E2E8F0', cost: 0 },
+  { name: 'Obsidian Plate', hex: '#475569', cost: 160 },
+  { name: 'Crimson Alloy', hex: '#FCA5A5', cost: 240 },
+  { name: 'Cobalt Shell', hex: '#93C5FD', cost: 280 },
+  { name: 'Gilded Brass', hex: '#FDE68A', cost: 420 },
+  { name: 'Venom Chrome', hex: '#BEF264', cost: 540 },
+  { name: 'Titan Violet', hex: '#C4B5FD', cost: 720 },
+  { name: 'Solar Ivory', hex: '#FEF3C7', cost: 920 },
+];
+
+export const ACCENT_COLOR_PRESETS: ColorPreset[] = [
+  { name: 'Molten Amber', hex: '#F59E0B', cost: 0 },
+  { name: 'Arc Cyan', hex: '#38BDF8', cost: 180 },
+  { name: 'Reactor Crimson', hex: '#EF4444', cost: 260 },
+  { name: 'Emerald Pulse', hex: '#10B981', cost: 340 },
+  { name: 'Solar Gold', hex: '#FBBF24', cost: 480 },
+  { name: 'Magenta Surge', hex: '#EC4899', cost: 620 },
+  { name: 'Ultraviolet', hex: '#A78BFA', cost: 780 },
+  { name: 'Overlord White', hex: '#F8FAFC', cost: 960 },
+];
+
+export interface AccessoryOption<T extends string> {
+  id: T;
+  name: string;
+  cost: number;
+  description: string;
+}
+
+export const HEAD_ACCESSORIES: AccessoryOption<HeadAccessoryId>[] = [
+  { id: 'none', name: 'Standard Visor', cost: 0, description: 'Clean pit-issue helmet.' },
+  { id: 'horned_helm', name: 'Scrap Horns', cost: 150, description: 'Forged rebar ram horns.' },
+  { id: 'mohawk_fin', name: 'Razor Fin', cost: 260, description: 'Aerodynamic steel crest.' },
+  { id: 'samurai_crest', name: 'Ronin V-Crest', cost: 450, description: 'Syndicate duelists brow crest.' },
+  { id: 'halo_ring', name: 'Orbital Halo', cost: 750, description: 'Floating gyro-ring over crown.' },
+  { id: 'spire_crown', name: 'Sovereign Crown', cost: 1100, description: 'Five-point Apex Spire crown.' },
+];
+
+export const BACK_ACCESSORIES: AccessoryOption<BackAccessoryId>[] = [
+  { id: 'none', name: 'Bare Chassis', cost: 0, description: 'Unencumbered torso frame.' },
+  { id: 'tattered_scarf', name: 'Pit Scarf', cost: 140, description: 'Trailing kinetic cloth ribbon.' },
+  { id: 'spiked_mantle', name: 'Pauldron Mantle', cost: 320, description: 'Heavy forged shoulder cape.' },
+  { id: 'plasma_thrusters', name: 'Twin Thrusters', cost: 620, description: 'Back-mounted exhaust pods.' },
+  { id: 'jet_wings', name: 'Blade Wings', cost: 980, description: 'Swept titanium wing blades.' },
+];
+
+export const AURA_ACCESSORIES: AccessoryOption<AuraId>[] = [
+  { id: 'none', name: 'No Aura', cost: 0, description: 'Zero idle particle emission.' },
+  { id: 'ember_sparks', name: 'Forge Embers', cost: 350, description: 'Rising molten sparks.' },
+  { id: 'arc_static', name: 'Arc Static', cost: 680, description: 'Crackling energy bolts.' },
+  { id: 'void_ring', name: 'Portal Ring', cost: 1050, description: 'Orbiting gravity sigil.' },
+];
 
 export interface RigDefinition {
   id: RigId;
@@ -59,7 +124,7 @@ export const RIG_DEFINITIONS: Record<RigId, RigDefinition> = {
     name: 'Foundry Juggernaut',
     role: 'Heavy Physics Grappler',
     summary: 'Low center of gravity and weighted pistons that send rivals flying.',
-    unlockCost: 180,
+    unlockCost: 420,
     accentHex: '#EF4444',
     baseModifiers: {
       moveSpeedMul: 0.88,
@@ -80,7 +145,7 @@ export const RIG_DEFINITIONS: Record<RigId, RigDefinition> = {
     name: 'Kinetic Acrobat',
     role: 'Aerial Kick Specialist',
     summary: 'Spring-loaded tendons for high leaps, air steering, and dive kicks.',
-    unlockCost: 260,
+    unlockCost: 650,
     accentHex: '#38BDF8',
     baseModifiers: {
       moveSpeedMul: 1.08,
@@ -101,7 +166,7 @@ export const RIG_DEFINITIONS: Record<RigId, RigDefinition> = {
     name: 'Counter Duelist',
     role: 'Parry & Riposte Frame',
     summary: 'Extended parry timing window that turns enemy swings into shockwaves.',
-    unlockCost: 340,
+    unlockCost: 900,
     accentHex: '#10B981',
     baseModifiers: {
       moveSpeedMul: 1.0,
@@ -117,17 +182,80 @@ export const RIG_DEFINITIONS: Record<RigId, RigDefinition> = {
       staminaRegenMul: 1.15,
     },
   },
+  berserker: {
+    id: 'berserker',
+    name: 'Furnace Berserker',
+    role: 'Overclocked Brawler',
+    summary: 'Furious strike damage and rapid jabs in exchange for narrow parries.',
+    unlockCost: 1250,
+    accentHex: '#FB923C',
+    baseModifiers: {
+      moveSpeedMul: 1.06,
+      jumpForceMul: 0.98,
+      dashSpeedMul: 1.12,
+      strikeWindupMul: 0.84,
+      strikeDamageMul: 1.26,
+      kickDamageMul: 1.12,
+      knockbackPowerMul: 1.22,
+      knockbackResistMul: 0.86,
+      parryWindowMul: 0.72,
+      airControlMul: 0.96,
+      staminaRegenMul: 0.88,
+    },
+  },
+  phantom: {
+    id: 'phantom',
+    name: 'Phantom Blink',
+    role: 'Hyper-Mobile Flanker',
+    summary: 'Blistering sprint speed, air control, and burst dashes with feather armor.',
+    unlockCost: 1650,
+    accentHex: '#A78BFA',
+    baseModifiers: {
+      moveSpeedMul: 1.24,
+      jumpForceMul: 1.14,
+      dashSpeedMul: 1.32,
+      strikeWindupMul: 0.78,
+      strikeDamageMul: 0.84,
+      kickDamageMul: 0.9,
+      knockbackPowerMul: 0.86,
+      knockbackResistMul: 0.76,
+      parryWindowMul: 1.06,
+      airControlMul: 1.38,
+      staminaRegenMul: 1.22,
+    },
+  },
+  warden: {
+    id: 'warden',
+    name: 'Aegis Warden',
+    role: 'Fortress Bastion Frame',
+    summary: 'Ironclad knockback resistance and wide shield parries with deliberate steps.',
+    unlockCost: 2200,
+    accentHex: '#FBBF24',
+    baseModifiers: {
+      moveSpeedMul: 0.84,
+      jumpForceMul: 0.9,
+      dashSpeedMul: 0.82,
+      strikeWindupMul: 1.08,
+      strikeDamageMul: 1.08,
+      kickDamageMul: 1.14,
+      knockbackPowerMul: 1.16,
+      knockbackResistMul: 1.42,
+      parryWindowMul: 1.44,
+      airControlMul: 0.86,
+      staminaRegenMul: 1.24,
+    },
+  },
 };
 
 export const STRATA: StratumDefinition[] = [
   {
     id: 1,
     name: 'The Rust Pit',
-    subtitle: 'Stratum 1 · Scrap & Sparks',
+    subtitle: 'Stratum 1 · 2-Tier Catwalk & Entry Portal',
     slotCapLabel: 'Unlimited Slots',
     slotCapNumber: null,
     hazard: 'none',
-    hazardLabel: 'Standard Pit Gravity',
+    hazardLabel: 'Standard Pit Gravity · 1 Warp Gate',
     accentHex: '#F59E0B',
     floorHex: '#252B36',
     bgTopHex: '#0B0D11',
@@ -138,21 +266,35 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'juggernaut',
     bossHeuristic: {
       aggression: 0.72,
-      jumpRate: 0.18,
+      jumpRate: 0.25,
       kickRatio: 0.58,
       parryReflex: 0.22,
       dashFrequency: 0.35,
       matchesSampled: 18,
     },
+    mapLayout: {
+      ceilingY: -360,
+      heightTiers: 2,
+      platforms: [
+        { x: -235, y: -115, halfW: 88, tier: 1 },
+        { x: 235, y: -115, halfW: 88, tier: 1 },
+        { x: 0, y: -215, halfW: 105, tier: 2, label: 'UPPER CATWALK' },
+      ],
+      portals: [
+        { id: 's1-a', x: -395, y: -44, targetPortalId: 's1-b', colorHex: '#38BDF8', label: 'UPPER' },
+        { id: 's1-b', x: 0, y: -259, targetPortalId: 's1-c', colorHex: '#F59E0B', label: 'FLANK' },
+        { id: 's1-c', x: 395, y: -44, targetPortalId: 's1-b', colorHex: '#38BDF8', label: 'UPPER' },
+      ],
+    },
   },
   {
     id: 2,
     name: 'The Steam Foundry',
-    subtitle: 'Stratum 2 · Pressurized Vents',
+    subtitle: 'Stratum 2 · 3-Tier Boiler Decks & Steam Updrafts',
     slotCapLabel: '25,000 Slots',
     slotCapNumber: 25000,
     hazard: 'steam_vents',
-    hazardLabel: 'Updraft Steam Vents',
+    hazardLabel: 'Steam Updrafts · 3 Height Floors',
     accentHex: '#FB923C',
     floorHex: '#2A2524',
     bgTopHex: '#110C0B',
@@ -163,21 +305,37 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'juggernaut',
     bossHeuristic: {
       aggression: 0.65,
-      jumpRate: 0.32,
+      jumpRate: 0.38,
       kickRatio: 0.64,
       parryReflex: 0.32,
       dashFrequency: 0.42,
       matchesSampled: 26,
     },
+    mapLayout: {
+      ceilingY: -440,
+      heightTiers: 3,
+      platforms: [
+        { x: -270, y: -115, halfW: 82, tier: 1 },
+        { x: 270, y: -115, halfW: 82, tier: 1 },
+        { x: -145, y: -215, halfW: 80, tier: 2 },
+        { x: 145, y: -215, halfW: 80, tier: 2 },
+        { x: 0, y: -315, halfW: 96, tier: 3, label: 'BOILER CROWN' },
+      ],
+      portals: [
+        { id: 's2-a', x: -395, y: -44, targetPortalId: 's2-b', colorHex: '#FB923C', label: 'CROWN' },
+        { id: 's2-b', x: 0, y: -359, targetPortalId: 's2-c', colorHex: '#38BDF8', label: 'EAST' },
+        { id: 's2-c', x: 395, y: -44, targetPortalId: 's2-b', colorHex: '#FB923C', label: 'CROWN' },
+      ],
+    },
   },
   {
     id: 3,
     name: 'Mag-Rail Yards',
-    subtitle: 'Stratum 3 · Polarized Walls',
+    subtitle: 'Stratum 3 · 3-Tier Rail Cars & Ricochet Walls',
     slotCapLabel: '12,000 Slots',
     slotCapNumber: 12000,
     hazard: 'mag_walls',
-    hazardLabel: 'Magnetic Ricochet Walls',
+    hazardLabel: 'Magnetic Walls · Cross-Floor Portals',
     accentHex: '#38BDF8',
     floorHex: '#1E293B',
     bgTopHex: '#090E17',
@@ -188,21 +346,38 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'striker',
     bossHeuristic: {
       aggression: 0.82,
-      jumpRate: 0.44,
+      jumpRate: 0.48,
       kickRatio: 0.45,
       parryReflex: 0.38,
       dashFrequency: 0.68,
       matchesSampled: 34,
     },
+    mapLayout: {
+      ceilingY: -470,
+      heightTiers: 3,
+      platforms: [
+        { x: -300, y: -110, halfW: 78, tier: 1 },
+        { x: 0, y: -135, halfW: 74, tier: 1 },
+        { x: 300, y: -110, halfW: 78, tier: 1 },
+        { x: -190, y: -235, halfW: 85, tier: 2 },
+        { x: 190, y: -235, halfW: 85, tier: 2 },
+        { x: 0, y: -345, halfW: 108, tier: 3, label: 'MAG-SKYBRIDGE' },
+      ],
+      portals: [
+        { id: 's3-l', x: -300, y: -154, targetPortalId: 's3-top', colorHex: '#38BDF8', label: 'SKY' },
+        { id: 's3-r', x: 300, y: -154, targetPortalId: 's3-top', colorHex: '#38BDF8', label: 'SKY' },
+        { id: 's3-top', x: 0, y: -389, targetPortalId: 's3-l', colorHex: '#A78BFA', label: 'DROP' },
+      ],
+    },
   },
   {
     id: 4,
     name: 'The Neon Syndicate',
-    subtitle: 'Stratum 4 · Slick Glass Deck',
+    subtitle: 'Stratum 4 · 3-Tier Glass Atrium & Dual Portals',
     slotCapLabel: '5,000 Slots',
     slotCapNumber: 5000,
     hazard: 'neon_ice',
-    hazardLabel: 'Low-Friction Glass Deck',
+    hazardLabel: 'Slick Glass Deck · Twin Sky Lofts',
     accentHex: '#2DD4BF',
     floorHex: '#152A2E',
     bgTopHex: '#071216',
@@ -213,21 +388,38 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'duelist',
     bossHeuristic: {
       aggression: 0.68,
-      jumpRate: 0.4,
+      jumpRate: 0.45,
       kickRatio: 0.38,
       parryReflex: 0.62,
       dashFrequency: 0.6,
       matchesSampled: 45,
     },
+    mapLayout: {
+      ceilingY: -500,
+      heightTiers: 3,
+      platforms: [
+        { x: -250, y: -115, halfW: 95, tier: 1 },
+        { x: 250, y: -115, halfW: 95, tier: 1 },
+        { x: 0, y: -215, halfW: 112, tier: 2 },
+        { x: -245, y: -335, halfW: 85, tier: 3, label: 'WEST LOFT' },
+        { x: 245, y: -335, halfW: 85, tier: 3, label: 'EAST LOFT' },
+      ],
+      portals: [
+        { id: 's4-1', x: -395, y: -44, targetPortalId: 's4-3', colorHex: '#2DD4BF', label: 'E-LOFT' },
+        { id: 's4-2', x: 395, y: -44, targetPortalId: 's4-4', colorHex: '#2DD4BF', label: 'W-LOFT' },
+        { id: 's4-3', x: 245, y: -379, targetPortalId: 's4-4', colorHex: '#F59E0B', label: 'WARP' },
+        { id: 's4-4', x: -245, y: -379, targetPortalId: 's4-3', colorHex: '#F59E0B', label: 'WARP' },
+      ],
+    },
   },
   {
     id: 5,
     name: 'Zero-G Spire Shaft',
-    subtitle: 'Stratum 5 · Reduced Gravity',
+    subtitle: 'Stratum 5 · 4-Tier Vertical Shaft (Low Gravity)',
     slotCapLabel: '1,500 Slots',
     slotCapNumber: 1500,
     hazard: 'low_gravity',
-    hazardLabel: '0.58x Low-G Aerial Arena',
+    hazardLabel: '0.58x Low-G · 4 Elevation Tiers',
     accentHex: '#60A5FA',
     floorHex: '#1E2438',
     bgTopHex: '#070913',
@@ -244,15 +436,33 @@ export const STRATA: StratumDefinition[] = [
       dashFrequency: 0.56,
       matchesSampled: 58,
     },
+    mapLayout: {
+      ceilingY: -560,
+      heightTiers: 4,
+      platforms: [
+        { x: -260, y: -110, halfW: 80, tier: 1 },
+        { x: 260, y: -110, halfW: 80, tier: 1 },
+        { x: 0, y: -215, halfW: 92, tier: 2 },
+        { x: -230, y: -325, halfW: 82, tier: 3 },
+        { x: 230, y: -325, halfW: 82, tier: 3 },
+        { x: 0, y: -435, halfW: 105, tier: 4, label: 'ORBITAL DECK' },
+      ],
+      portals: [
+        { id: 's5-b1', x: -395, y: -44, targetPortalId: 's5-t', colorHex: '#60A5FA', label: 'ORBIT' },
+        { id: 's5-b2', x: 395, y: -44, targetPortalId: 's5-t', colorHex: '#60A5FA', label: 'ORBIT' },
+        { id: 's5-t', x: 0, y: -479, targetPortalId: 's5-m', colorHex: '#38BDF8', label: 'MID' },
+        { id: 's5-m', x: 0, y: -259, targetPortalId: 's5-t', colorHex: '#A78BFA', label: 'APEX' },
+      ],
+    },
   },
   {
     id: 6,
     name: 'Laser Containment',
-    subtitle: 'Stratum 6 · Perimeter Beams',
+    subtitle: 'Stratum 6 · 4-Tier Vault & Laser Perimeter',
     slotCapLabel: '400 Slots',
     slotCapNumber: 400,
     hazard: 'laser_walls',
-    hazardLabel: 'Active Perimeter Lasers',
+    hazardLabel: 'Perimeter Lasers · 4 Elevation Tiers',
     accentHex: '#F43F5E',
     floorHex: '#281B22',
     bgTopHex: '#12080D',
@@ -263,21 +473,39 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'duelist',
     bossHeuristic: {
       aggression: 0.78,
-      jumpRate: 0.48,
+      jumpRate: 0.52,
       kickRatio: 0.55,
       parryReflex: 0.68,
       dashFrequency: 0.66,
       matchesSampled: 72,
     },
+    mapLayout: {
+      ceilingY: -560,
+      heightTiers: 4,
+      platforms: [
+        { x: -245, y: -115, halfW: 82, tier: 1 },
+        { x: 245, y: -115, halfW: 82, tier: 1 },
+        { x: -120, y: -225, halfW: 78, tier: 2 },
+        { x: 120, y: -225, halfW: 78, tier: 2 },
+        { x: -260, y: -335, halfW: 78, tier: 3 },
+        { x: 260, y: -335, halfW: 78, tier: 3 },
+        { x: 0, y: -435, halfW: 112, tier: 4, label: 'VAULT BRIDGE' },
+      ],
+      portals: [
+        { id: 's6-l', x: -375, y: -44, targetPortalId: 's6-top', colorHex: '#F43F5E', label: 'BRIDGE' },
+        { id: 's6-r', x: 375, y: -44, targetPortalId: 's6-top', colorHex: '#F43F5E', label: 'BRIDGE' },
+        { id: 's6-top', x: 0, y: -479, targetPortalId: 's6-l', colorHex: '#F59E0B', label: 'FLOOR' },
+      ],
+    },
   },
   {
     id: 7,
     name: 'The Apex Throne',
-    subtitle: 'Stratum 7 · Immortal 100',
+    subtitle: 'Stratum 7 · 4-Tier Sovereign Sanctum',
     slotCapLabel: '100 Slots + 1 Overlord',
     slotCapNumber: 100,
     hazard: 'apex_shock',
-    hazardLabel: 'Apex Overcharge Arena',
+    hazardLabel: 'Apex Shockwaves · 4-Tier Throne Sanctum',
     accentHex: '#FBBF24',
     floorHex: '#2B2418',
     bgTopHex: '#0D0B07',
@@ -288,11 +516,31 @@ export const STRATA: StratumDefinition[] = [
     bossRig: 'duelist',
     bossHeuristic: {
       aggression: 0.84,
-      jumpRate: 0.56,
+      jumpRate: 0.58,
       kickRatio: 0.52,
       parryReflex: 0.74,
       dashFrequency: 0.75,
       matchesSampled: 120,
+    },
+    mapLayout: {
+      ceilingY: -580,
+      heightTiers: 4,
+      platforms: [
+        { x: -270, y: -115, halfW: 85, tier: 1 },
+        { x: 270, y: -115, halfW: 85, tier: 1 },
+        { x: -165, y: -230, halfW: 84, tier: 2 },
+        { x: 165, y: -230, halfW: 84, tier: 2 },
+        { x: -265, y: -340, halfW: 78, tier: 3 },
+        { x: 265, y: -340, halfW: 78, tier: 3 },
+        { x: 0, y: -445, halfW: 120, tier: 4, label: 'SOVEREIGN DAIS' },
+      ],
+      portals: [
+        { id: 's7-l', x: -395, y: -44, targetPortalId: 's7-dais', colorHex: '#FBBF24', label: 'THRONE' },
+        { id: 's7-r', x: 395, y: -44, targetPortalId: 's7-dais', colorHex: '#FBBF24', label: 'THRONE' },
+        { id: 's7-dais', x: 0, y: -489, targetPortalId: 's7-w', colorHex: '#38BDF8', label: 'FLANK' },
+        { id: 's7-w', x: -265, y: -384, targetPortalId: 's7-e', colorHex: '#FBBF24', label: 'CROSS' },
+        { id: 's7-e', x: 265, y: -384, targetPortalId: 's7-w', colorHex: '#FBBF24', label: 'CROSS' },
+      ],
     },
   },
 ];
@@ -316,6 +564,13 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 3,
     trophyHeld: 'Cracked Visor',
     accentColor: '#F59E0B',
+    appearance: {
+      chassisColor: '#475569',
+      accentColor: '#F59E0B',
+      headgear: 'mohawk_fin',
+      backGear: 'tattered_scarf',
+      aura: 'none',
+    },
   },
   {
     id: 'rival-anvil',
@@ -335,6 +590,13 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 5,
     trophyHeld: 'Hydraulic Knuckle',
     accentColor: '#EF4444',
+    appearance: {
+      chassisColor: '#FCA5A5',
+      accentColor: '#EF4444',
+      headgear: 'horned_helm',
+      backGear: 'spiked_mantle',
+      aura: 'ember_sparks',
+    },
   },
   {
     id: 'rival-kite',
@@ -354,6 +616,13 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 2,
     trophyHeld: 'Gyro Tendon',
     accentColor: '#38BDF8',
+    appearance: {
+      chassisColor: '#93C5FD',
+      accentColor: '#38BDF8',
+      headgear: 'samurai_crest',
+      backGear: 'jet_wings',
+      aura: 'arc_static',
+    },
   },
   {
     id: 'rival-nyx',
@@ -373,6 +642,13 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 4,
     trophyHeld: 'Chrome Spine',
     accentColor: '#10B981',
+    appearance: {
+      chassisColor: '#E2E8F0',
+      accentColor: '#10B981',
+      headgear: 'halo_ring',
+      backGear: 'tattered_scarf',
+      aura: 'void_ring',
+    },
   },
   {
     id: 'rival-sable',
@@ -392,6 +668,13 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 6,
     trophyHeld: 'Weld Scar Plate',
     accentColor: '#FB923C',
+    appearance: {
+      chassisColor: '#475569',
+      accentColor: '#FB923C',
+      headgear: 'horned_helm',
+      backGear: 'plasma_thrusters',
+      aura: 'ember_sparks',
+    },
   },
   {
     id: 'rival-sol',
@@ -411,7 +694,33 @@ export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[]
     scarsCount: 7,
     trophyHeld: 'Solar Halo',
     accentColor: '#FBBF24',
+    appearance: {
+      chassisColor: '#FDE68A',
+      accentColor: '#FBBF24',
+      headgear: 'spire_crown',
+      backGear: 'jet_wings',
+      aura: 'arc_static',
+    },
   },
+];
+
+export const DEFAULT_APPEARANCE: FighterAppearance = {
+  chassisColor: '#E2E8F0',
+  accentColor: '#F59E0B',
+  headgear: 'none',
+  backGear: 'none',
+  aura: 'none',
+};
+
+export const DEFAULT_UNLOCKED_ACCESSORIES: string[] = [
+  'head:none',
+  'back:none',
+  'aura:none',
+];
+
+export const DEFAULT_UNLOCKED_COLORS: string[] = [
+  'chassis:#E2E8F0',
+  'accent:#F59E0B',
 ];
 
 export const DEFAULT_SAVE_DATA: PlayerSaveData = {
@@ -434,6 +743,9 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
     limbMass: 45,
     dashImpulse: 60,
   },
+  appearance: DEFAULT_APPEARANCE,
+  unlockedAccessories: DEFAULT_UNLOCKED_ACCESSORIES,
+  unlockedColors: DEFAULT_UNLOCKED_COLORS,
   lineage: {
     rightGauntletName: 'Rusted Scrap Knuckle',
     rightGauntletKOs: 0,

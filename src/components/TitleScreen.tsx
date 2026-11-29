@@ -156,7 +156,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Single Flat Control-Hint Line in Bottom Safe Margin */}
       <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400 font-mono-tabular">
         <div>
-          A/D Move · W Jump · J / Click Strike · K / Right-Click Kick · L Dash ·
+          A/D Move · W Jump · S Drop · J / Click Strike · K / Right-Click Kick · L Dash ·
           Space Parry · Esc Pause
         </div>
         <div className="text-slate-500">Press Enter or Space to Fight</div>

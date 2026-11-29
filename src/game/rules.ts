@@ -1,12 +1,23 @@
 import {
+  ACCENT_COLOR_PRESETS,
+  AURA_ACCESSORIES,
+  BACK_ACCESSORIES,
   BOSS_CONTRACT_REQUIRED_WINS,
+  CHASSIS_COLOR_PRESETS,
+  CUSTOM_CHROMA_COST,
+  DEFAULT_APPEARANCE,
+  HEAD_ACCESSORIES,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
   STRATA,
 } from './constants';
 import type {
+  AuraId,
+  BackAccessoryId,
   ChallengeDNA,
   DerivedRigStats,
+  FighterAppearance,
+  HeadAccessoryId,
   HeuristicProfile,
   PhysicsTuning,
   PlayerSaveData,
@@ -85,6 +96,13 @@ export function pickStratumOpponent(
       scarsCount: stratum.id * 2 + 1,
       trophyHeld: `${stratum.name} Seal`,
       accentColor: stratum.accentHex,
+      appearance: {
+        chassisColor: stratum.id >= 6 ? '#FDE68A' : '#475569',
+        accentColor: stratum.accentHex,
+        headgear: stratum.id === 7 ? 'spire_crown' : stratum.id >= 4 ? 'samurai_crest' : 'horned_helm',
+        backGear: stratum.id >= 5 ? 'jet_wings' : stratum.id >= 3 ? 'plasma_thrusters' : 'spiked_mantle',
+        aura: stratum.id >= 6 ? 'void_ring' : stratum.id >= 3 ? 'arc_static' : 'ember_sparks',
+      },
       isBoss: true,
     };
   }
@@ -321,6 +339,142 @@ export function unlockOrEquipRig(
   };
 }
 
+export function unlockOrEquipAccessory(
+  save: PlayerSaveData,
+  category: 'head' | 'back' | 'aura',
+  id: HeadAccessoryId | BackAccessoryId | AuraId
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const key = `${category}:${id}`;
+  const list =
+    category === 'head'
+      ? HEAD_ACCESSORIES
+      : category === 'back'
+      ? BACK_ACCESSORIES
+      : AURA_ACCESSORIES;
+  const item = list.find((entry) => entry.id === id);
+  if (!item) {
+    return { ok: false, nextSave: save, reason: 'Unknown accessory' };
+  }
+
+  const nextAppearance: FighterAppearance = { ...save.appearance };
+  if (category === 'head') nextAppearance.headgear = id as HeadAccessoryId;
+  if (category === 'back') nextAppearance.backGear = id as BackAccessoryId;
+  if (category === 'aura') nextAppearance.aura = id as AuraId;
+
+  const alreadyUnlocked =
+    item.cost === 0 || save.unlockedAccessories.includes(key);
+  if (alreadyUnlocked) {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedAccessories: save.unlockedAccessories.includes(key)
+          ? save.unlockedAccessories
+          : [...save.unlockedAccessories, key],
+        appearance: nextAppearance,
+      },
+    };
+  }
+
+  if (save.safeCreds < item.cost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${item.cost} Safe Creds`,
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - item.cost,
+      unlockedAccessories: [...save.unlockedAccessories, key],
+      appearance: nextAppearance,
+    },
+  };
+}
+
+export function unlockOrEquipColor(
+  save: PlayerSaveData,
+  kind: 'chassis' | 'accent',
+  hex: string
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const normHex = hex.toUpperCase();
+  const key = `${kind}:${normHex}`;
+  const presets =
+    kind === 'chassis' ? CHASSIS_COLOR_PRESETS : ACCENT_COLOR_PRESETS;
+  const preset = presets.find((p) => p.hex.toUpperCase() === normHex);
+  const customUnlocked = save.unlockedColors.includes('custom:chroma');
+  const alreadyUnlocked =
+    customUnlocked ||
+    (preset !== undefined && preset.cost === 0) ||
+    save.unlockedColors.some((c) => c.toUpperCase() === key);
+
+  const nextAppearance: FighterAppearance = {
+    ...save.appearance,
+    chassisColor: kind === 'chassis' ? normHex : save.appearance.chassisColor,
+    accentColor: kind === 'accent' ? normHex : save.appearance.accentColor,
+  };
+
+  if (alreadyUnlocked) {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedColors: save.unlockedColors.some((c) => c.toUpperCase() === key)
+          ? save.unlockedColors
+          : [...save.unlockedColors, key],
+        appearance: nextAppearance,
+      },
+    };
+  }
+
+  const cost = preset ? preset.cost : CUSTOM_CHROMA_COST;
+  if (save.safeCreds < cost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${cost} Safe Creds`,
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - cost,
+      unlockedColors: [...save.unlockedColors, key],
+      appearance: nextAppearance,
+    },
+  };
+}
+
+export function unlockCustomChroma(save: PlayerSaveData): {
+  ok: boolean;
+  nextSave: PlayerSaveData;
+  reason?: string;
+} {
+  if (save.unlockedColors.includes('custom:chroma')) {
+    return { ok: true, nextSave: save };
+  }
+  if (save.safeCreds < CUSTOM_CHROMA_COST) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${CUSTOM_CHROMA_COST} Safe Creds`,
+    };
+  }
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - CUSTOM_CHROMA_COST,
+      unlockedColors: [...save.unlockedColors, 'custom:chroma'],
+    },
+  };
+}
+
 export function blendHeuristics(
   current: HeuristicProfile,
   sample: Partial<HeuristicProfile>
@@ -401,6 +555,13 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
     c: save.lineage.cyberLimbTier,
     sc: save.lineage.scarsCount,
     tr: save.lineage.equippedTrophy,
+    ap: [
+      save.appearance.chassisColor,
+      save.appearance.accentColor,
+      save.appearance.headgear,
+      save.appearance.backGear,
+      save.appearance.aura,
+    ],
   };
   const json = JSON.stringify(payload);
   // UTF-8 safe base64url encoding working in both Node and Browser
@@ -415,7 +576,7 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
 
 export function decodeChallengeDNA(encoded: string): RivalFighter | null {
   try {
-    if (!encoded || encoded.length > 600) return null;
+    if (!encoded || encoded.length > 800) return null;
     const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
     const padLen = (4 - (padded.length % 4)) % 4;
     const b64 = padded + '='.repeat(padLen);
@@ -430,6 +591,19 @@ export function decodeChallengeDNA(encoded: string): RivalFighter | null {
       return null;
     }
     const stratumId = clamp(Number(dna.s) || 1, 1, 7);
+    const appearance: FighterAppearance = dna.ap
+      ? {
+          chassisColor: typeof dna.ap[0] === 'string' ? dna.ap[0] : DEFAULT_APPEARANCE.chassisColor,
+          accentColor: typeof dna.ap[1] === 'string' ? dna.ap[1] : RIG_DEFINITIONS[dna.r].accentHex,
+          headgear: dna.ap[2] ?? 'none',
+          backGear: dna.ap[3] ?? 'none',
+          aura: dna.ap[4] ?? 'none',
+        }
+      : {
+          ...DEFAULT_APPEARANCE,
+          accentColor: RIG_DEFINITIONS[dna.r].accentHex,
+        };
+
     return {
       id: `challenge-${dna.h}`,
       handle: dna.h.startsWith('@') ? dna.h : `@${dna.h}`,
@@ -453,7 +627,8 @@ export function decodeChallengeDNA(encoded: string): RivalFighter | null {
       cyberLimbTier: (clamp(Number(dna.c) || 0, 0, 3) as 0 | 1 | 2 | 3),
       scarsCount: clamp(Number(dna.sc) || 0, 0, 99),
       trophyHeld: dna.tr ?? null,
-      accentColor: RIG_DEFINITIONS[dna.r].accentHex,
+      accentColor: appearance.accentColor,
+      appearance,
       isFriendChallenge: true,
     };
   } catch {
