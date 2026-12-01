@@ -1,4 +1,6 @@
 import type {
+  ArmorDefinition,
+  ArmorId,
   AuraId,
   BackAccessoryId,
   FighterAppearance,
@@ -7,7 +9,7 @@ import type {
   RigId,
   RivalFighter,
   StratumDefinition,
-} from './types';
+} from './types.ts';
 
 export const BOSS_CONTRACT_REQUIRED_WINS = 3;
 export const ROUND_DURATION_SECONDS = 75;
@@ -74,6 +76,69 @@ export const AURA_ACCESSORIES: AccessoryOption<AuraId>[] = [
   { id: 'arc_static', name: 'Arc Static', cost: 680, description: 'Crackling energy bolts.' },
   { id: 'void_ring', name: 'Portal Ring', cost: 1050, description: 'Orbiting gravity sigil.' },
 ];
+
+export const ARMOR_DEFINITIONS: Record<ArmorId, ArmorDefinition> = {
+  none: {
+    id: 'none',
+    name: 'Unplated Frame',
+    material: 'Bare Chassis',
+    bonusHp: 0,
+    cost: 0,
+    primaryHex: '#334155',
+    trimHex: '#94A3B8',
+    description: 'Standard 100 HP chassis with zero extra armor plating.',
+  },
+  scrap_vest: {
+    id: 'scrap_vest',
+    name: 'Scrapyard Ironclad',
+    material: 'Riveted Scrap Iron',
+    bonusHp: 25,
+    cost: 280,
+    primaryHex: '#64748B',
+    trimHex: '#F97316',
+    description: 'Welded iron cuirass & shoulder guard (+25 HP). Shatters at low HP.',
+  },
+  ceramic_brigade: {
+    id: 'ceramic_brigade',
+    name: 'Cobalt Ceramic Brig',
+    material: 'Ballistic Ceramic',
+    bonusHp: 45,
+    cost: 560,
+    primaryHex: '#1D4ED8',
+    trimHex: '#93C5FD',
+    description: 'Layered ceramic chest shell & greaves (+45 HP). Shatters at low HP.',
+  },
+  titanium_aegis: {
+    id: 'titanium_aegis',
+    name: 'Valkyrie Titanium',
+    material: 'Brushed Titanium',
+    bonusHp: 65,
+    cost: 950,
+    primaryHex: '#CBD5E1',
+    trimHex: '#38BDF8',
+    description: 'Angular titanium plate, pauldrons & bracers (+65 HP). Shatters at low HP.',
+  },
+  obsidian_carapace: {
+    id: 'obsidian_carapace',
+    name: 'Obsidian Carapace',
+    material: 'Volcanic Obsidian',
+    bonusHp: 85,
+    cost: 1450,
+    primaryHex: '#312E81',
+    trimHex: '#A78BFA',
+    description: 'Jagged obsidian chest carapace & spiked pauldrons (+85 HP). Shatters at low HP.',
+  },
+  sovereign_gold: {
+    id: 'sovereign_gold',
+    name: 'Apex Sovereign Mail',
+    material: 'Gilded Hyper-Alloy',
+    bonusHp: 110,
+    cost: 2100,
+    primaryHex: '#B45309',
+    trimHex: '#FDE047',
+    description: 'Regal gold champion armor over chest, shoulders & shins (+110 HP).',
+  },
+};
 
 export interface RigDefinition {
   id: RigId;
@@ -723,7 +788,51 @@ export const DEFAULT_UNLOCKED_COLORS: string[] = [
   'accent:#F59E0B',
 ];
 
+export const MATCHMAKING_WAIT_SECONDS = 10;
+
+export const DISGUISED_ONLINE_HANDLES: string[] = [
+  'KADE_VORTEX',
+  'NOVA_742',
+  'JAX_PULSE',
+  'ZERA_K',
+  'MIRA_09',
+  'REX_TITAN',
+  'ORION_X7',
+  'LYNX_ZERO',
+  'ASH_DRIFT',
+  'SOLAR_V',
+  'ECHO_91',
+  'TALON_FX',
+  'RYKER_88',
+  'VEXEN_04',
+  'KIRA_BLADE',
+  'DANTE_ARC',
+  'SORA_77',
+  'BOLT_FINN',
+  'NEXUS_JAY',
+  'VALKYRIE_M',
+  'CYRUS_21',
+  'ARIA_SPARK',
+  'ZANE_STRIKE',
+  'FENIX_13',
+  'TAKO_SHIFT',
+  'STORM_KADE',
+  'HYDRA_07',
+  'NIX_RUNNER',
+];
+
+export const DISGUISED_ONLINE_TITLES: string[] = [
+  'Ranked Challenger',
+  'Arena Contender',
+  'Pit Striker',
+  'Spire Duelist',
+  'Circuit Fighter',
+  'Apex Hopeful',
+];
+
 export const DEFAULT_SAVE_DATA: PlayerSaveData = {
+  playerId: '',
+  friendCode: '',
   handle: 'ROOKIE_01',
   safeCreds: 120,
   pocketCreds: 0,
@@ -738,6 +847,8 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
   totalLosses: 0,
   rigId: 'striker',
   unlockedRigs: ['striker'],
+  armorId: 'none',
+  unlockedArmors: ['none'],
   tuning: {
     centerOfGravity: 45,
     limbMass: 45,
@@ -746,6 +857,8 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
   appearance: DEFAULT_APPEARANCE,
   unlockedAccessories: DEFAULT_UNLOCKED_ACCESSORIES,
   unlockedColors: DEFAULT_UNLOCKED_COLORS,
+  savedArenas: [],
+  friends: [],
   lineage: {
     rightGauntletName: 'Rusted Scrap Knuckle',
     rightGauntletKOs: 0,
@@ -766,4 +879,5 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
   },
   pendingRivalry: null,
   soundMuted: false,
+  soundVolume: 0.75,
 };

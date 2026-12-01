@@ -1,4 +1,6 @@
+import { ARMOR_DEFINITIONS } from './constants';
 import type {
+  ArmorId,
   AuraId,
   BackAccessoryId,
   HeadAccessoryId,
@@ -31,6 +33,8 @@ export interface RenderableFighterPose {
   headgear: HeadAccessoryId;
   backGear: BackAccessoryId;
   aura: AuraId;
+  armorId?: ArmorId;
+  armorBroken?: boolean;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   isBoss: boolean;
@@ -200,6 +204,10 @@ export function drawArticulatedFighter(
   ctx.lineTo(-12 - stride * 24, -2);
   ctx.stroke();
 
+  const armorId = f.armorId ?? 'none';
+  const hasIntactArmor = armorId !== 'none' && !f.armorBroken;
+  const armorDef = ARMOR_DEFINITIONS[armorId] ?? ARMOR_DEFINITIONS.none;
+
   // Front Leg (or High Kick extension)
   ctx.strokeStyle = f.cyberTier >= 2 ? accent : bodyColor;
   ctx.lineWidth = 7.5;
@@ -207,13 +215,50 @@ export function drawArticulatedFighter(
   ctx.moveTo(3, hipY);
   if (isKicking) {
     const kickExt = Math.sin(clampVal(f.actionProgress * 1.4, 0, 1) * Math.PI);
-    ctx.lineTo(20 + kickExt * 24, hipY - 10 - kickExt * 14);
-    ctx.lineTo(34 + kickExt * 42, hipY - 12 - kickExt * 26);
+    const kneeX = 20 + kickExt * 24;
+    const kneeY = hipY - 10 - kickExt * 14;
+    const footX = 34 + kickExt * 42;
+    const footY = hipY - 12 - kickExt * 26;
+    ctx.lineTo(kneeX, kneeY);
+    ctx.lineTo(footX, footY);
+    ctx.stroke();
+
+    if (hasIntactArmor && !f.hitFlash) {
+      ctx.strokeStyle = armorDef.primaryHex;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(kneeX, kneeY);
+      ctx.lineTo(footX - 3, footY + 1);
+      ctx.stroke();
+      ctx.strokeStyle = armorDef.trimHex;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(kneeX, kneeY);
+      ctx.lineTo(footX - 3, footY + 1);
+      ctx.stroke();
+    }
   } else {
-    ctx.lineTo(8 + stride * 18, -18);
-    ctx.lineTo(10 + stride * 24, -2);
+    const kneeX = 8 + stride * 18;
+    const footX = 10 + stride * 24;
+    ctx.lineTo(kneeX, -18);
+    ctx.lineTo(footX, -2);
+    ctx.stroke();
+
+    if (hasIntactArmor && !f.hitFlash) {
+      ctx.strokeStyle = armorDef.primaryHex;
+      ctx.lineWidth = 9.5;
+      ctx.beginPath();
+      ctx.moveTo(kneeX, -18);
+      ctx.lineTo(footX, -4);
+      ctx.stroke();
+      ctx.strokeStyle = armorDef.trimHex;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(kneeX + 2, -17);
+      ctx.lineTo(footX + 2, -5);
+      ctx.stroke();
+    }
   }
-  ctx.stroke();
 
   // Torso Chassis
   ctx.strokeStyle = bodyColor;
@@ -226,6 +271,82 @@ export function drawArticulatedFighter(
   // Core Reactor / Chest Plate Accent
   ctx.fillStyle = accent;
   ctx.fillRect(-3, shoulderY + 7, 10, 12);
+
+  // Armor Cuirass & Shoulder Pauldron Worn Over Torso
+  if (hasIntactArmor && !f.hitFlash) {
+    ctx.fillStyle = armorDef.primaryHex;
+    ctx.strokeStyle = armorDef.trimHex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-9, shoulderY + 1);
+    ctx.lineTo(12, shoulderY + 1);
+    ctx.lineTo(9, hipY - 2);
+    ctx.lineTo(-7, hipY - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Material-specific chest styling
+    if (armorId === 'scrap_vest') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.fillRect(-5, shoulderY + 5, 3, 3);
+      ctx.fillRect(5, shoulderY + 5, 3, 3);
+      ctx.fillRect(-4, hipY - 8, 10, 3);
+    } else if (armorId === 'ceramic_brigade') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.fillRect(-4, shoulderY + 10, 11, 4);
+      ctx.fillRect(-3, shoulderY + 18, 9, 3);
+    } else if (armorId === 'titanium_aegis') {
+      ctx.strokeStyle = armorDef.trimHex;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-7, shoulderY + 7);
+      ctx.lineTo(2, shoulderY + 18);
+      ctx.lineTo(10, shoulderY + 7);
+      ctx.stroke();
+    } else if (armorId === 'obsidian_carapace') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.beginPath();
+      ctx.moveTo(-10, shoulderY + 3);
+      ctx.lineTo(-16, shoulderY - 7);
+      ctx.lineTo(-2, shoulderY + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-2, shoulderY + 10, 6, 12);
+    } else if (armorId === 'sovereign_gold') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.beginPath();
+      ctx.moveTo(2, shoulderY + 7);
+      ctx.lineTo(8, shoulderY + 15);
+      ctx.lineTo(2, shoulderY + 23);
+      ctx.lineTo(-4, shoulderY + 15);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Armored Shoulder Pauldron
+    ctx.fillStyle = armorDef.primaryHex;
+    ctx.strokeStyle = armorDef.trimHex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-5, shoulderY - 3);
+    ctx.lineTo(11, shoulderY - 3);
+    ctx.lineTo(14, shoulderY + 8);
+    ctx.lineTo(-4, shoulderY + 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (armorId !== 'none' && f.armorBroken && !f.hitFlash) {
+    // Broken armor crack visual across torso
+    ctx.strokeStyle = armorDef.trimHex;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-5, shoulderY + 6);
+    ctx.lineTo(2, shoulderY + 14);
+    ctx.lineTo(-2, shoulderY + 22);
+    ctx.lineTo(5, hipY - 4);
+    ctx.stroke();
+  }
 
   // Back Arm
   ctx.strokeStyle = bodyColor;

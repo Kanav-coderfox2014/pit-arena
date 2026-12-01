@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ARMOR_DEFINITIONS,
   BOSS_CONTRACT_REQUIRED_WINS,
   CUSTOM_CHROMA_COST,
   DEFAULT_SAVE_DATA,
@@ -9,18 +10,30 @@ import {
 } from './constants';
 import {
   applyMatchOutcome,
+  applyReceivedGift,
   blendHeuristics,
   calculateMatchReward,
   cashOutPocket,
   computeDerivedRigStats,
   decodeChallengeDNA,
+  deductCredsForGift,
   encodeChallengeDNA,
+  ensurePlayerIdentity,
+  extractChallengeToken,
+  getGiftCatalogItem,
+  isSelfChallengeGhost,
+  pickDisguisedOnlineOpponent,
+  pickRandomArenaId,
   pickStratumOpponent,
   prepareDoubleDown,
+  removeFriendFromSave,
+  toggleSavedArena,
   unlockCustomChroma,
   unlockOrEquipAccessory,
+  unlockOrEquipArmor,
   unlockOrEquipColor,
   unlockOrEquipRig,
+  upsertFriend,
 } from './rules';
 
 test('horizontal rig tuning preserves equal maxHp and creates true trade-offs', () => {
@@ -245,6 +258,34 @@ test('1-Click Fight Me URL DNA round-trips custom colors and accessories cleanly
   assert.equal(decoded!.isFriendChallenge, true);
 });
 
+test('Armor shop enforces Safe Creds, increases maxHp, and round-trips in ChallengeDNA', () => {
+  const locked = unlockOrEquipArmor(DEFAULT_SAVE_DATA, 'scrap_vest');
+  assert.equal(locked.ok, false);
+
+  const rich = { ...DEFAULT_SAVE_DATA, safeCreds: 1600 };
+  const bought = unlockOrEquipArmor(rich, 'titanium_aegis');
+  assert.equal(bought.ok, true);
+  assert.equal(bought.nextSave.armorId, 'titanium_aegis');
+  assert.equal(
+    bought.nextSave.safeCreds,
+    1600 - ARMOR_DEFINITIONS.titanium_aegis.cost
+  );
+  assert.ok(bought.nextSave.unlockedArmors.includes('titanium_aegis'));
+
+  const derived = computeDerivedRigStats(
+    bought.nextSave.rigId,
+    bought.nextSave.tuning,
+    1,
+    bought.nextSave.armorId
+  );
+  assert.equal(derived.maxHp, 100 + ARMOR_DEFINITIONS.titanium_aegis.bonusHp);
+
+  const dna = encodeChallengeDNA(bought.nextSave);
+  const decoded = decodeChallengeDNA(dna);
+  assert.ok(decoded !== null);
+  assert.equal(decoded!.armorId, 'titanium_aegis');
+});
+
 test('Heuristic learning smoothly updates player Shadow AI Ghost profile', () => {
   const updated = blendHeuristics(DEFAULT_SAVE_DATA.heuristic, {
     aggression: 0.9,
@@ -254,3 +295,164 @@ test('Heuristic learning smoothly updates player Shadow AI Ghost profile', () =>
   assert.ok(updated.jumpRate > DEFAULT_SAVE_DATA.heuristic.jumpRate);
   assert.equal(updated.matchesSampled, 1);
 });
+
+test('Player identity, saved friends upsert/remove, and Fight Me URL extraction work cleanly', () => {
+  const withId = ensurePlayerIdentity({
+    ...DEFAULT_SAVE_DATA,
+    playerId: '',
+    friendCode: '',
+  });
+  assert.ok(withId.playerId.startsWith('plr_'));
+  assert.ok(withId.friendCode.startsWith('IRON-'));
+
+  const friend = {
+    playerId: 'plr_friend_99',
+    friendCode: 'IRON-9K2P',
+    handle: 'NOVA_PRIME',
+    rigId: 'duelist' as const,
+    armorId: 'ceramic_brigade' as const,
+    spireRank: 840,
+    addedAt: 1000,
+  };
+  const added = upsertFriend(withId, friend);
+  assert.equal(added.friends.length, 1);
+  assert.equal(added.friends[0].handle, 'NOVA_PRIME');
+
+  // Upserting same player updates rather than duplicates
+  const updated = upsertFriend(added, { ...friend, spireRank: 500 });
+  assert.equal(updated.friends.length, 1);
+  assert.equal(updated.friends[0].spireRank, 500);
+
+  // Cannot add self
+  const selfTry = upsertFriend(withId, {
+    ...friend,
+    playerId: withId.playerId,
+  });
+  assert.equal(selfTry.friends.length, 0);
+
+  const removed = removeFriendFromSave(updated, 'plr_friend_99');
+  assert.equal(removed.friends.length, 0);
+
+  const dna = encodeChallengeDNA(withId);
+  const fullUrl = `https://example.com/?fight=${dna}&ref=share`;
+  assert.equal(extractChallengeToken(fullUrl), dna);
+  const decoded = decodeChallengeDNA(fullUrl);
+  assert.ok(decoded !== null);
+  assert.equal(decoded!.friendCode, withId.friendCode);
+  assert.equal(decoded!.playerId, withId.playerId);
+});
+
+test('Gifting validates catalog pricing, deducts Safe Creds, and unlocks items on recipient', () => {
+  const armorGift = getGiftCatalogItem('armor', 'titanium_aegis');
+  assert.ok(armorGift !== null);
+  assert.equal(armorGift!.cost, ARMOR_DEFINITIONS.titanium_aegis.cost);
+
+  assert.equal(getGiftCatalogItem('armor', 'none'), null);
+
+  const poorRes = deductCredsForGift(DEFAULT_SAVE_DATA, armorGift!.cost);
+  assert.equal(poorRes.ok, false);
+
+  const rich = { ...DEFAULT_SAVE_DATA, safeCreds: 2000 };
+  const paidRes = deductCredsForGift(rich, armorGift!.cost);
+  assert.equal(paidRes.ok, true);
+  assert.equal(paidRes.nextSave.safeCreds, 2000 - armorGift!.cost);
+
+  const recipientAfterArmor = applyReceivedGift(DEFAULT_SAVE_DATA, {
+    id: 'g1',
+    fromPlayerId: 'plr_sender',
+    fromHandle: 'SENDER',
+    fromFriendCode: 'IRON-1111',
+    toPlayerId: DEFAULT_SAVE_DATA.playerId,
+    category: 'armor',
+    itemId: 'titanium_aegis',
+    itemName: armorGift!.itemName,
+    cost: armorGift!.cost,
+    createdAt: Date.now(),
+  });
+  assert.ok(recipientAfterArmor.unlockedArmors.includes('titanium_aegis'));
+
+  const recipientAfterColor = applyReceivedGift(recipientAfterArmor, {
+    id: 'g2',
+    fromPlayerId: 'plr_sender',
+    fromHandle: 'SENDER',
+    fromFriendCode: 'IRON-1111',
+    toPlayerId: DEFAULT_SAVE_DATA.playerId,
+    category: 'chassis_color',
+    itemId: '#93C5FD',
+    itemName: 'Chassis: Cobalt Alloy',
+    cost: 280,
+    createdAt: Date.now(),
+  });
+  assert.ok(recipientAfterColor.unlockedColors.includes('chassis:#93C5FD'));
+
+  const recipientAfterHead = applyReceivedGift(recipientAfterColor, {
+    id: 'g3',
+    fromPlayerId: 'plr_sender',
+    fromHandle: 'SENDER',
+    fromFriendCode: 'IRON-1111',
+    toPlayerId: DEFAULT_SAVE_DATA.playerId,
+    category: 'head',
+    itemId: 'spire_crown',
+    itemName: 'Spire Crown',
+    cost: 560,
+    createdAt: Date.now(),
+  });
+  assert.ok(recipientAfterHead.unlockedAccessories.includes('head:spire_crown'));
+});
+
+test('Disguised online fallback opponents use varied player-like handles and zero bot labels', () => {
+  const seen = new Set<string>();
+  const recent: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const opp = pickDisguisedOnlineOpponent(3, recent);
+    recent.push(opp.handle);
+    seen.add(opp.handle);
+    assert.equal(opp.isDisguisedOnlineBot, true);
+    assert.equal(opp.isOnlineHuman, false);
+    assert.ok(!/(\bbot\b|\bai\b|\bcpu\b|\bnpc\b|bot_|_bot|_ai|ai_)/i.test(opp.handle));
+    assert.ok(!/(\bbot\b|\bai\b|\bcpu\b|\bnpc\b)/i.test(opp.title));
+  }
+  assert.equal(seen.size, 6);
+});
+
+test('Self-challenge ghost detector catches matching playerId or friendCode without blocking friends', () => {
+  const me = ensurePlayerIdentity({
+    ...DEFAULT_SAVE_DATA,
+    playerId: 'plr_me_123',
+    friendCode: 'IRON-AAAA',
+    handle: 'SPIRE_AAAA',
+  });
+  const friend = ensurePlayerIdentity({
+    ...DEFAULT_SAVE_DATA,
+    playerId: 'plr_friend_999',
+    friendCode: 'IRON-ZZZZ',
+    handle: 'SPIRE_ZZZZ',
+  });
+
+  const myGhost = decodeChallengeDNA(encodeChallengeDNA(me));
+  const friendGhost = decodeChallengeDNA(encodeChallengeDNA(friend));
+
+  assert.equal(isSelfChallengeGhost(me, myGhost), true);
+  assert.equal(isSelfChallengeGhost(me, friendGhost), false);
+});
+
+test('Saved arenas toggle cleanly and random arena picker returns valid 1..7 strata', () => {
+  let save = { ...DEFAULT_SAVE_DATA };
+  save = toggleSavedArena(save, 4);
+  assert.deepEqual(save.savedArenas, [4]);
+  save = toggleSavedArena(save, 7);
+  assert.deepEqual(save.savedArenas, [4, 7]);
+  save = toggleSavedArena(save, 4);
+  assert.deepEqual(save.savedArenas, [7]);
+
+  for (let i = 0; i < 12; i++) {
+    const id = pickRandomArenaId(3);
+    assert.ok(id >= 1 && id <= 7);
+    assert.notEqual(id, 3);
+  }
+
+  const opp = pickDisguisedOnlineOpponent(4, []);
+  assert.ok(Boolean(opp.friendCode && opp.friendCode.startsWith('IRON-')));
+  assert.ok(Boolean(opp.playerId && opp.playerId.startsWith('plr_')));
+});
+

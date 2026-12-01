@@ -2,5 +2,7 @@
   "name": "Iron Spire",
   "description": "1v1 physics-based arena combat browser game with Shadow AI rivals, horizontal rig tuning, push-your-luck stakes, and a 7-strata climb to the Apex Throne.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -1,43 +1,87 @@
 class ArenaAudioSynth {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private muted: boolean = false;
+  private volume: number = 0.75;
   private userGestureUnlocked: boolean = false;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      const unlock = () => {
+      const wakeAudio = () => {
         this.userGestureUnlocked = true;
-        if (this.ctx && this.ctx.state === 'suspended') {
+        this.initGraph();
+        if (this.ctx && this.ctx.state !== 'running') {
           void this.ctx.resume();
         }
       };
-      window.addEventListener('pointerdown', unlock, { once: true, passive: true });
-      window.addEventListener('keydown', unlock, { once: true, passive: true });
+      window.addEventListener('pointerdown', wakeAudio, { passive: true });
+      window.addEventListener('mousedown', wakeAudio, { passive: true });
+      window.addEventListener('touchstart', wakeAudio, { passive: true });
+      window.addEventListener('keydown', wakeAudio, { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && this.userGestureUnlocked && this.ctx && this.ctx.state !== 'running') {
+          void this.ctx.resume();
+        }
+      });
     }
+  }
+
+  private initGraph(): void {
+    if (typeof window === 'undefined' || !this.userGestureUnlocked) return;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+      this.applyMasterGain();
+    }
+  }
+
+  private applyMasterGain(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const target = this.muted ? 0 : Math.max(0, Math.min(1, this.volume));
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.applyMasterGain();
   }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted || !this.userGestureUnlocked) return null;
-    if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.applyMasterGain();
+  }
+
+  public getVolume(): number {
+    return this.volume;
+  }
+
+  private ensureOutput(): { ctx: AudioContext; out: GainNode } | null {
+    if (this.muted || this.volume <= 0.005 || !this.userGestureUnlocked) return null;
+    this.initGraph();
+    if (!this.ctx || !this.masterGain) return null;
+    if (this.ctx.state !== 'running') {
       void this.ctx.resume();
+      return null;
     }
-    return this.ctx;
+    return { ctx: this.ctx, out: this.masterGain };
   }
 
   private pitchJitter(base: number, pct = 0.08): number {
@@ -45,8 +89,9 @@ class ArenaAudioSynth {
   }
 
   public playWhoosh(heavy = false): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const dur = heavy ? 0.16 : 0.09;
 
@@ -72,14 +117,20 @@ class ArenaAudioSynth {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
+    noise.onended = () => {
+      noise.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     noise.start(now);
     noise.stop(now + dur);
   }
 
   public playHit(heavy = false): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
 
     const osc = ctx.createOscillator();
@@ -93,17 +144,21 @@ class ArenaAudioSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.19 : 0.11));
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + (heavy ? 0.2 : 0.12));
 
-    // Crisp transient snap
     this.playWhoosh(heavy);
   }
 
   public playParry(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const freqs = [this.pitchJitter(980, 0.04), this.pitchJitter(1480, 0.04)];
 
@@ -118,15 +173,49 @@ class ArenaAudioSynth {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(now);
       osc.stop(now + 0.27);
     }
   }
 
+  public playArmorBreak(): void {
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const freqs = [420, 310, 185];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const t = now + idx * 0.035;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(70, t + 0.22);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
+    this.playWhoosh(true);
+  }
+
   public playJump(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -138,14 +227,19 @@ class ArenaAudioSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.12);
   }
 
   public playDash(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     this.playWhoosh(true);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -158,14 +252,19 @@ class ArenaAudioSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.14);
   }
 
   public playPortal(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -183,7 +282,12 @@ class ArenaAudioSynth {
 
     osc.connect(gain);
     osc2.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      osc2.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc2.start(now + 0.03);
     osc.stop(now + 0.22);
@@ -191,8 +295,9 @@ class ArenaAudioSynth {
   }
 
   public playHeal(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99];
     notes.forEach((freq, idx) => {
@@ -204,15 +309,44 @@ class ArenaAudioSynth {
       gain.gain.setValueAtTime(0.12, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(t);
       osc.stop(t + 0.24);
     });
   }
 
+  public playCountdownBeep(step: 3 | 2 | 1): void {
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const freq = step === 1 ? 660 : step === 2 ? 520 : 440;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
   public playBell(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
     const partials = [440, 885, 1320];
     partials.forEach((freq, i) => {
@@ -225,31 +359,38 @@ class ArenaAudioSynth {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(now);
       osc.stop(now + 0.78);
     });
   }
 
   public playKO(won: boolean): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const audio = this.ensureOutput();
+    if (!audio) return;
+    const { ctx, out } = audio;
     const now = ctx.currentTime;
 
-    // Deep sub impact
     const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.setValueAtTime(110, now);
     sub.frequency.exponentialRampToValueAtTime(32, now + 0.45);
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.setValueAtTime(0.3, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     sub.connect(subGain);
-    subGain.connect(ctx.destination);
+    subGain.connect(out);
+    sub.onended = () => {
+      sub.disconnect();
+      subGain.disconnect();
+    };
     sub.start(now);
     sub.stop(now + 0.5);
 
-    // Outcome sting
     const notes = won ? [392, 493.88, 587.33, 783.99] : [293.66, 261.63, 196];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -260,7 +401,11 @@ class ArenaAudioSynth {
       gain.gain.setValueAtTime(0.09, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(t);
       osc.stop(t + 0.34);
     });

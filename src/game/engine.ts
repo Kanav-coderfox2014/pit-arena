@@ -1,5 +1,6 @@
 import { arenaAudio } from './audio';
 import {
+  ARMOR_DEFINITIONS,
   DEFAULT_APPEARANCE,
   OVERLORD_HANDLE,
   RIG_DEFINITIONS,
@@ -13,6 +14,7 @@ import {
 } from './fighterRenderer';
 import { clamp, computeDerivedRigStats, getStratum } from './rules';
 import type {
+  ArmorId,
   AuraId,
   BackAccessoryId,
   DerivedRigStats,
@@ -21,6 +23,9 @@ import type {
   HeadAccessoryId,
   HeuristicProfile,
   HudLiveState,
+  OnlineCombatInput,
+  OnlineFighterSnapshot,
+  OnlineMatchSnapshot,
   PlayerSaveData,
   RigId,
   RivalFighter,
@@ -38,6 +43,8 @@ interface FighterActor {
   headgear: HeadAccessoryId;
   backGear: BackAccessoryId;
   aura: AuraId;
+  armorId: ArmorId;
+  armorBroken: boolean;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   isBoss: boolean;
@@ -137,6 +144,7 @@ export interface EngineCallbacks {
     matchHeuristics: Partial<HeuristicProfile>;
   }) => void;
   onPauseToggle: () => void;
+  onOnlineInput?: (matchId: string, input: OnlineCombatInput) => void;
 }
 
 const ARENA_HALF_W = 460;
@@ -186,6 +194,8 @@ export class ArenaEngine {
   private crowdBackingChallenger = 52;
   private combatBanner: string | null = null;
   private combatBannerTimer = 0;
+  private countdownTimer = 0;
+  private lastCountdownStep = 4;
 
   private heldKeys = new Set<string>();
   private jumpBufferTimer = 0;
@@ -216,6 +226,26 @@ export class ArenaEngine {
   private cachedBgHeight = -1;
   private lastHudKey = '';
   private needsFrozenRender = true;
+
+  private onlineMode = false;
+  private onlineMatchId: string | null = null;
+  private onlineYouPlayerId: string | null = null;
+  private onlineLastEventSeq = 0;
+  private onlineInputSendAccum = 0;
+  private onlinePrevInputKey = '';
+  private onlinePendingEdges = {
+    jumpPressed: false,
+    dropPressed: false,
+    strikePressed: false,
+    kickPressed: false,
+    dashPressed: false,
+    parryPressed: false,
+  };
+  private onlinePendingResult: {
+    won: boolean;
+    durationSec: number;
+    koMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter' | 'timeout';
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
     this.canvas = canvas;
@@ -271,6 +301,7 @@ export class ArenaEngine {
       this.resizeObserver.observe(this.canvas);
     }
     window.addEventListener('resize', this.updateCanvasSize);
+    window.addEventListener('orientationchange', this.updateCanvasSize);
   }
 
   public destroy(): void {
@@ -285,19 +316,27 @@ export class ArenaEngine {
     this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('resize', this.updateCanvasSize);
+    window.removeEventListener('orientationchange', this.updateCanvasSize);
     this.resizeObserver?.disconnect();
   }
 
   private updateCanvasSize = (): void => {
-    const rect = this.canvas.getBoundingClientRect();
+    // Use clientWidth/clientHeight first because CSS rotate(90deg) swaps getBoundingClientRect() axes
+    const layoutW = this.canvas.clientWidth;
+    const layoutH = this.canvas.clientHeight;
+    const rect = layoutW && layoutH ? null : this.canvas.getBoundingClientRect();
     this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.viewWidth = Math.max(320, Math.round(rect.width || window.innerWidth));
-    this.viewHeight = Math.max(240, Math.round(rect.height || window.innerHeight));
+    this.viewWidth = Math.max(320, Math.round(layoutW || rect?.width || window.innerWidth));
+    this.viewHeight = Math.max(240, Math.round(layoutH || rect?.height || window.innerHeight));
     this.canvas.width = Math.round(this.viewWidth * this.dpr);
     this.canvas.height = Math.round(this.viewHeight * this.dpr);
     this.cachedBgGrad = null;
     this.needsFrozenRender = true;
   };
+
+  public forceResize(): void {
+    this.updateCanvasSize();
+  }
 
   public setSuspendedForModal(suspended: boolean): void {
     this.suspendedForModal = suspended;
@@ -311,6 +350,24 @@ export class ArenaEngine {
     this.player.backGear = appearance.backGear;
     this.player.aura = appearance.aura;
     this.needsFrozenRender = true;
+  }
+
+  public updatePlayerArmor(armorId: ArmorId): void {
+    if (!this.player || !this.player.isPlayer) return;
+    const prevMax = this.player.maxHp;
+    this.player.armorId = armorId;
+    const nextStats = computeDerivedRigStats(
+      this.player.rigId,
+      { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
+      this.stratum.id,
+      armorId
+    );
+    this.player.maxHp = nextStats.maxHp;
+    const delta = nextStats.maxHp - prevMax;
+    this.player.hp = clamp(this.player.hp + delta, 1, nextStats.maxHp);
+    this.player.armorBroken = false;
+    this.needsFrozenRender = true;
+    this.emitHud();
   }
 
   private handleBlur = (): void => {
@@ -337,8 +394,29 @@ export class ArenaEngine {
     e.preventDefault();
   };
 
+  private isCountdownLocked(): boolean {
+    if (this.countdownTimer > 0) return true;
+    if (
+      this.onlineMode &&
+      (this.combatBanner === '3' || this.combatBanner === '2' || this.combatBanner === '1')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   private handleMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || this.replayPlaying) return;
+    if (this.phase !== 'playing' || this.replayPlaying || this.isCountdownLocked()) return;
+    if (this.onlineMode) {
+      if (e.button === 0) {
+        this.onlinePendingEdges.strikePressed = true;
+        this.flushOnlineInput(true);
+      } else if (e.button === 2) {
+        this.onlinePendingEdges.kickPressed = true;
+        this.flushOnlineInput(true);
+      }
+      return;
+    }
     if (e.button === 0) {
       this.strikeBufferTimer = 0.14;
     } else if (e.button === 2) {
@@ -356,6 +434,33 @@ export class ArenaEngine {
       if (e.code === 'Escape' || e.code === 'KeyP') {
         e.preventDefault();
         this.callbacks.onPauseToggle();
+        return;
+      }
+
+      if (this.isCountdownLocked()) {
+        if (e.code === 'Space') e.preventDefault();
+        return;
+      }
+
+      if (this.onlineMode) {
+        if (!e.repeat) {
+          if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+            this.onlinePendingEdges.jumpPressed = true;
+          } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+            this.onlinePendingEdges.dropPressed = true;
+          } else if (e.code === 'KeyJ' || e.code === 'KeyZ') {
+            this.onlinePendingEdges.strikePressed = true;
+          } else if (e.code === 'KeyK' || e.code === 'KeyX') {
+            this.onlinePendingEdges.kickPressed = true;
+          } else if (e.code === 'KeyL' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+            this.onlinePendingEdges.dashPressed = true;
+          } else if (e.code === 'Space') {
+            e.preventDefault();
+            this.onlinePendingEdges.parryPressed = true;
+          }
+        }
+        this.heldKeys.add(e.code);
+        this.flushOnlineInput(true);
         return;
       }
 
@@ -388,7 +493,65 @@ export class ArenaEngine {
 
   private handleKeyUp = (e: KeyboardEvent): void => {
     this.heldKeys.delete(e.code);
+    if (this.onlineMode && this.phase === 'playing') {
+      this.flushOnlineInput(false);
+    }
   };
+
+  public setVirtualHold(control: 'left' | 'right' | 'jump', pressed: boolean): void {
+    const code = control === 'left' ? 'KeyA' : control === 'right' ? 'KeyD' : 'KeyW';
+    if (this.isCountdownLocked()) {
+      this.heldKeys.delete(code);
+      return;
+    }
+    const wasPressed = this.heldKeys.has(code);
+    if (pressed) {
+      this.heldKeys.add(code);
+      if (control === 'jump' && !wasPressed) {
+        this.triggerVirtualAction('jump');
+        return;
+      }
+    } else {
+      this.heldKeys.delete(code);
+    }
+    if (this.onlineMode && this.phase === 'playing') {
+      this.flushOnlineInput(true);
+    }
+  }
+
+  public triggerVirtualAction(
+    action: 'jump' | 'drop' | 'strike' | 'kick' | 'dash' | 'parry'
+  ): void {
+    if (this.phase !== 'playing' || this.replayPlaying || this.isCountdownLocked()) return;
+    if (this.onlineMode) {
+      if (action === 'jump') this.onlinePendingEdges.jumpPressed = true;
+      else if (action === 'drop') this.onlinePendingEdges.dropPressed = true;
+      else if (action === 'strike') this.onlinePendingEdges.strikePressed = true;
+      else if (action === 'kick') this.onlinePendingEdges.kickPressed = true;
+      else if (action === 'dash') this.onlinePendingEdges.dashPressed = true;
+      else if (action === 'parry') this.onlinePendingEdges.parryPressed = true;
+      this.flushOnlineInput(true);
+      return;
+    }
+
+    if (action === 'jump') {
+      this.jumpBufferTimer = 0.14;
+    } else if (action === 'drop') {
+      if (this.player && this.player.y < -5 && this.player.grounded) {
+        this.player.dropThroughTimer = 0.22;
+        this.player.grounded = false;
+        this.player.y += 4;
+      }
+    } else if (action === 'strike') {
+      this.strikeBufferTimer = 0.14;
+    } else if (action === 'kick') {
+      this.kickBufferTimer = 0.14;
+    } else if (action === 'dash') {
+      this.dashBufferTimer = 0.14;
+    } else if (action === 'parry') {
+      this.parryBufferTimer = 0.14;
+    }
+  }
 
   public setPhase(phase: GamePhase): void {
     this.phase = phase;
@@ -398,12 +561,17 @@ export class ArenaEngine {
       this.clearInputs();
     }
     if (phase === 'title') {
+      this.onlineMode = false;
+      this.onlineMatchId = null;
+      this.onlinePendingResult = null;
       this.replayPlaying = false;
       this.initExhibitionDuel();
     }
   }
 
   public initExhibitionDuel(stratumId = 1): void {
+    this.onlineMode = false;
+    this.onlineMatchId = null;
     this.stratum = getStratum(stratumId);
     const leftTemplate = RIVAL_TEMPLATES[0];
     const rightTemplate = RIVAL_TEMPLATES[2];
@@ -449,7 +617,14 @@ export class ArenaEngine {
   }
 
   public startMatch(save: PlayerSaveData, rival: RivalFighter): void {
-    this.stratum = getStratum(save.currentStratum);
+    this.onlineMode = false;
+    this.onlineMatchId = null;
+    this.onlinePendingResult = null;
+    const matchStratumId =
+      rival.isOnlineHuman || rival.isDisguisedOnlineBot || rival.isFriendChallenge
+        ? rival.stratumId
+        : save.currentStratum;
+    this.stratum = getStratum(matchStratumId);
     this.phase = 'playing';
     this.replayPlaying = false;
     this.replayFrames = [];
@@ -480,6 +655,7 @@ export class ArenaEngine {
       handle: save.handle,
       title: RIG_DEFINITIONS[save.rigId].name,
       rigId: save.rigId,
+      armorId: save.armorId ?? 'none',
       tuning: save.tuning,
       appearance: save.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: save.lineage.cyberLimbTier,
@@ -505,6 +681,7 @@ export class ArenaEngine {
       handle: rival.handle,
       title: rival.title,
       rigId: rival.rigId,
+      armorId: rival.armorId ?? 'none',
       tuning: rival.tuning,
       appearance: rivalAppearance,
       cyberTier: rival.cyberLimbTier,
@@ -525,17 +702,272 @@ export class ArenaEngine {
       22,
       86
     );
-    this.showBanner(
-      rival.isBoss
-        ? `BOSS CONTRACT: ${rival.handle}`
-        : rival.isFriendChallenge
-        ? `GHOST CHALLENGE: ${rival.handle}`
-        : `STRATUM ${this.stratum.id} · ${this.stratum.mapLayout.heightTiers} FLOORS`,
-      1.6
-    );
-
-    arenaAudio.playBell();
+    this.countdownTimer = 3.0;
+    this.lastCountdownStep = 3;
+    this.showBanner('3', 1.15);
+    arenaAudio.playCountdownBeep(3);
     this.emitHud();
+  }
+
+  public startOnlineMatch(youPlayerId: string, initialState: OnlineMatchSnapshot): void {
+    this.onlineMode = true;
+    this.onlineMatchId = initialState.matchId;
+    this.onlineYouPlayerId = youPlayerId;
+    this.onlineLastEventSeq = 0;
+    this.onlinePendingResult = null;
+    this.onlinePrevInputKey = '';
+    this.onlineInputSendAccum = 0;
+    this.onlinePendingEdges = {
+      jumpPressed: false,
+      dropPressed: false,
+      strikePressed: false,
+      kickPressed: false,
+      dashPressed: false,
+      parryPressed: false,
+    };
+
+    this.stratum = getStratum(initialState.stratumId);
+    this.phase = 'playing';
+    this.replayPlaying = false;
+    this.replayFrames = [];
+    this.matchTimeRemaining = initialState.timeRemaining;
+    this.matchElapsed = 0;
+    this.koFinishDelay = 0;
+    this.matchResolved = false;
+    this.hitstopTimer = 0;
+    this.trauma = 0;
+    this.lastHudKey = '';
+    this.clearInputs();
+    this.clearParticles();
+
+    const youSnap =
+      initialState.fighters.find((f) => f.playerId === youPlayerId) ??
+      initialState.fighters[0];
+    const oppSnap =
+      initialState.fighters.find((f) => f.playerId !== youPlayerId) ??
+      initialState.fighters[1];
+
+    this.player = this.createActor({
+      isPlayer: true,
+      handle: youSnap.handle,
+      title: youSnap.title,
+      rigId: youSnap.rigId,
+      armorId: youSnap.armorId,
+      tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
+      appearance: youSnap.appearance,
+      cyberTier: youSnap.cyberTier,
+      scarsCount: youSnap.scarsCount,
+      isBoss: false,
+      isOverlord: youSnap.spireRank === 1,
+      x: youSnap.x,
+      facing: youSnap.facing,
+      hpRatio: 1,
+      heuristic: {
+        aggression: 0.5,
+        jumpRate: 0.3,
+        kickRatio: 0.4,
+        parryReflex: 0.3,
+        dashFrequency: 0.4,
+        matchesSampled: 1,
+      },
+    });
+    this.opponent = this.createActor({
+      isPlayer: false,
+      handle: oppSnap.handle,
+      title: oppSnap.title,
+      rigId: oppSnap.rigId,
+      armorId: oppSnap.armorId,
+      tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
+      appearance: oppSnap.appearance,
+      cyberTier: oppSnap.cyberTier,
+      scarsCount: oppSnap.scarsCount,
+      isBoss: false,
+      isOverlord: oppSnap.spireRank === 1,
+      x: oppSnap.x,
+      facing: oppSnap.facing,
+      hpRatio: 1,
+      heuristic: {
+        aggression: 0.5,
+        jumpRate: 0.3,
+        kickRatio: 0.4,
+        parryReflex: 0.3,
+        dashFrequency: 0.4,
+        matchesSampled: 1,
+      },
+    });
+
+    this.crowdWatching = 84 + initialState.stratumId * 42;
+    this.crowdBackingChallenger = 50;
+    this.countdownTimer = 0;
+    this.applyOnlineSnapshot(initialState);
+    if (!initialState.banner) {
+      this.showBanner('3', 1.15);
+    }
+    arenaAudio.playCountdownBeep(3);
+    this.emitHud();
+  }
+
+  public applyOnlineSnapshot(snap: OnlineMatchSnapshot): void {
+    if (!this.onlineMode || snap.matchId !== this.onlineMatchId) return;
+
+    const youSnap =
+      snap.fighters.find((f) => f.playerId === this.onlineYouPlayerId) ??
+      snap.fighters[0];
+    const oppSnap =
+      snap.fighters.find((f) => f.playerId !== this.onlineYouPlayerId) ??
+      snap.fighters[1];
+
+    const syncActor = (actor: FighterActor, s: OnlineFighterSnapshot) => {
+      actor.x = s.x;
+      actor.y = s.y;
+      actor.vx = s.vx;
+      actor.vy = s.vy;
+      actor.facing = s.facing;
+      actor.grounded = s.grounded;
+      actor.action = s.action;
+      actor.actionDuration = 1;
+      actor.actionTimer = s.actionProgress;
+      if (s.hitFlash) actor.hitFlashTimer = 0.06;
+      actor.scaleX = s.scaleX;
+      actor.scaleY = s.scaleY;
+      actor.walkCycle = s.walkCycle;
+      actor.hp = s.hp;
+      actor.maxHp = s.maxHp;
+      actor.stamina = s.stamina;
+      actor.armorId = s.armorId;
+      actor.armorBroken = s.armorBroken;
+      actor.comboHits = s.comboHits;
+      actor.damageDealt = s.damageDealt;
+      actor.parriesLanded = s.parriesLanded;
+    };
+
+    syncActor(this.player, youSnap);
+    syncActor(this.opponent, oppSnap);
+    this.healPickups = snap.heals.map((h) => ({ ...h }));
+    this.matchTimeRemaining = snap.timeRemaining;
+    if (snap.banner !== null) {
+      this.combatBanner = snap.banner;
+      this.combatBannerTimer = snap.banner === 'GO!' ? 0.85 : 1.15;
+    }
+
+    for (const ev of snap.events) {
+      if (ev.seq <= this.onlineLastEventSeq) continue;
+      this.onlineLastEventSeq = ev.seq;
+
+      if (ev.kind === 'countdown') {
+        const step = Number(ev.text) === 1 ? 1 : Number(ev.text) === 2 ? 2 : 3;
+        arenaAudio.playCountdownBeep(step);
+      } else if (ev.kind === 'go') {
+        arenaAudio.playBell();
+      } else if (ev.kind === 'hit' || ev.kind === 'heavy_hit') {
+        const heavy = ev.kind === 'heavy_hit';
+        this.spawnBurst(ev.x, ev.y + 44, heavy ? 18 : 10, ev.color ?? '#F59E0B', 'spark');
+        if (heavy) this.spawnRing(ev.x, ev.y + 44, '#F59E0B');
+        if (ev.text) this.spawnCallout(ev.x, ev.y, ev.text, ev.color ?? '#F1F5F9');
+        this.trauma = Math.min(1, this.trauma + (heavy ? 0.42 : 0.2));
+        this.hitstopTimer = heavy ? 0.05 : 0.028;
+        arenaAudio.playHit(heavy);
+      } else if (ev.kind === 'parry') {
+        this.spawnBurst(ev.x, ev.y, 20, '#38BDF8', 'spark');
+        this.spawnRing(ev.x, ev.y, '#38BDF8');
+        if (ev.text) this.spawnCallout(ev.x, ev.y - 50, ev.text, '#38BDF8');
+        this.trauma = Math.min(1, this.trauma + 0.5);
+        this.hitstopTimer = 0.065;
+        arenaAudio.playParry();
+      } else if (ev.kind === 'armor_break') {
+        this.spawnBurst(ev.x, ev.y, 18, ev.color ?? '#F59E0B', 'spark');
+        this.spawnRing(ev.x, ev.y, ev.color ?? '#F59E0B');
+        this.spawnCallout(ev.x, ev.y - 60, ev.text ?? 'ARMOR BROKEN!', ev.color ?? '#F59E0B');
+        this.trauma = Math.min(1, this.trauma + 0.35);
+        arenaAudio.playArmorBreak();
+      } else if (ev.kind === 'heal') {
+        this.spawnBurst(ev.x, ev.y, 10, '#34D399', 'spark');
+        this.spawnRing(ev.x, ev.y, '#10B981');
+        if (ev.text) this.spawnCallout(ev.x, ev.y, ev.text, '#34D399');
+        arenaAudio.playHeal();
+      } else if (ev.kind === 'portal') {
+        this.spawnRing(ev.x, ev.y, ev.color ?? '#38BDF8');
+        this.spawnBurst(ev.x, ev.y, 12, ev.color ?? '#38BDF8', 'spark');
+        this.spawnCallout(ev.x, ev.y - 52, ev.text ?? 'WARP!', ev.color ?? '#38BDF8');
+        arenaAudio.playPortal();
+      } else if (ev.kind === 'jump') {
+        this.spawnDustBurst(ev.x, ev.y, 5);
+        arenaAudio.playJump();
+      } else if (ev.kind === 'dash') {
+        this.spawnBurst(ev.x, ev.y, 7, ev.color ?? '#F59E0B', 'afterimage');
+        arenaAudio.playDash();
+      } else if (ev.kind === 'whoosh') {
+        arenaAudio.playWhoosh(ev.text === 'heavy');
+      } else if (ev.kind === 'laser') {
+        this.spawnBurst(ev.x, ev.y + 40, 14, '#F43F5E', 'spark');
+        this.spawnCallout(ev.x, ev.y, ev.text ?? 'LASER -9', '#F43F5E');
+        arenaAudio.playHit(true);
+      } else if (ev.kind === 'ko') {
+        this.spawnBurst(ev.x, ev.y, 28, '#EF4444', 'spark');
+        this.spawnRing(ev.x, ev.y, '#F59E0B');
+        this.showBanner('KNOCKOUT', 1.2);
+        this.trauma = 0.85;
+        arenaAudio.playKO(ev.targetPlayerId === this.onlineYouPlayerId);
+      }
+    }
+
+    this.emitHud();
+  }
+
+  public finishOnlineMatch(result: {
+    won: boolean;
+    durationSec: number;
+    koMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter' | 'timeout';
+    fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
+  }): void {
+    if (!this.onlineMode || this.matchResolved) return;
+    const youSnap =
+      result.fighters.find((f) => f.playerId === this.onlineYouPlayerId) ??
+      result.fighters[0];
+    this.player.hp = youSnap.hp;
+    this.player.maxHp = youSnap.maxHp;
+    this.player.damageDealt = youSnap.damageDealt;
+    this.player.parriesLanded = youSnap.parriesLanded;
+    this.onlinePendingResult = {
+      won: result.won,
+      durationSec: result.durationSec,
+      koMethod: result.koMethod,
+    };
+    this.koFinishDelay = 0.45;
+  }
+
+  private flushOnlineInput(force: boolean): void {
+    if (!this.onlineMode || !this.onlineMatchId || !this.callbacks.onOnlineInput) return;
+    const left = this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft');
+    const right = this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight');
+    const jumpHeld = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
+    const key = `${left}|${right}|${jumpHeld}`;
+    const hasEdges =
+      this.onlinePendingEdges.jumpPressed ||
+      this.onlinePendingEdges.dropPressed ||
+      this.onlinePendingEdges.strikePressed ||
+      this.onlinePendingEdges.kickPressed ||
+      this.onlinePendingEdges.dashPressed ||
+      this.onlinePendingEdges.parryPressed;
+
+    if (!force && !hasEdges && key === this.onlinePrevInputKey) return;
+    this.onlinePrevInputKey = key;
+
+    const payload: OnlineCombatInput = {
+      left,
+      right,
+      jumpHeld,
+      ...this.onlinePendingEdges,
+    };
+    this.onlinePendingEdges = {
+      jumpPressed: false,
+      dropPressed: false,
+      strikePressed: false,
+      kickPressed: false,
+      dashPressed: false,
+      parryPressed: false,
+    };
+    this.callbacks.onOnlineInput(this.onlineMatchId, payload);
   }
 
   public startSlowMoReplay(): boolean {
@@ -558,6 +990,7 @@ export class ArenaEngine {
     handle: string;
     title: string;
     rigId: RigId;
+    armorId?: ArmorId;
     tuning: { centerOfGravity: number; limbMass: number; dashImpulse: number };
     appearance: FighterAppearance;
     cyberTier: 0 | 1 | 2 | 3;
@@ -569,7 +1002,8 @@ export class ArenaEngine {
     hpRatio: number;
     heuristic: HeuristicProfile;
   }): FighterActor {
-    const stats = computeDerivedRigStats(cfg.rigId, cfg.tuning, this.stratum.id);
+    const armorId = cfg.armorId ?? 'none';
+    const stats = computeDerivedRigStats(cfg.rigId, cfg.tuning, this.stratum.id, armorId);
     const maxHp = stats.maxHp;
     return {
       isPlayer: cfg.isPlayer,
@@ -582,6 +1016,8 @@ export class ArenaEngine {
       headgear: cfg.appearance.headgear,
       backGear: cfg.appearance.backGear,
       aura: cfg.appearance.aura,
+      armorId,
+      armorBroken: false,
       cyberTier: cfg.cyberTier,
       scarsCount: cfg.scarsCount,
       isBoss: cfg.isBoss,
@@ -710,6 +1146,57 @@ export class ArenaEngine {
       return;
     }
 
+    if (this.onlineMode) {
+      if (this.koFinishDelay > 0) {
+        this.koFinishDelay -= dt;
+        this.updateCamera(dt, false);
+        this.recordReplaySnapshot();
+        if (this.koFinishDelay <= 0 && !this.matchResolved && this.onlinePendingResult) {
+          this.matchResolved = true;
+          const res = this.onlinePendingResult;
+          this.onlinePendingResult = null;
+          this.emitHud();
+          this.callbacks.onMatchEnd({
+            won: res.won,
+            durationSec: res.durationSec,
+            playerHpRemaining: Math.round(this.player.hp),
+            playerMaxHp: this.player.maxHp,
+            damageDealt: Math.round(this.player.damageDealt),
+            parriesLanded: this.player.parriesLanded,
+            koMethod: res.koMethod,
+            matchHeuristics: {},
+          });
+        }
+        return;
+      }
+
+      this.matchElapsed += dt;
+      this.onlineInputSendAccum += dt;
+      if (this.onlineInputSendAccum >= 0.033) {
+        this.onlineInputSendAccum = 0;
+        this.flushOnlineInput(false);
+      }
+
+      // Smooth 60fps velocity extrapolation between 30Hz server snapshots
+      for (const actor of [this.player, this.opponent]) {
+        if (actor.action !== 'ko') {
+          actor.x = clamp(actor.x + actor.vx * dt * 0.45, -ARENA_HALF_W, ARENA_HALF_W);
+          if (actor.grounded && Math.abs(actor.vx) > 25) {
+            actor.walkCycle += (Math.abs(actor.vx) * dt) / 28;
+          }
+        }
+      }
+
+      this.updateCamera(dt, false);
+      this.recordReplaySnapshot();
+      this.hudEmitAccum += dt;
+      if (this.hudEmitAccum >= 0.05) {
+        this.hudEmitAccum = 0;
+        this.emitHud();
+      }
+      return;
+    }
+
     if (this.koFinishDelay > 0) {
       const slowDt = dt * 0.35;
       this.stepActor(this.player, this.opponent, slowDt);
@@ -721,6 +1208,25 @@ export class ArenaEngine {
         this.finalizeMatch();
       }
       return;
+    }
+
+    // Start-of-match 3 -> 2 -> 1 -> GO! countdown lock
+    if (this.countdownTimer > 0) {
+      this.countdownTimer = Math.max(0, this.countdownTimer - dt);
+      this.clearInputs();
+      if (this.countdownTimer > 0) {
+        const step = Math.ceil(this.countdownTimer) as 1 | 2 | 3;
+        if (step !== this.lastCountdownStep) {
+          this.lastCountdownStep = step;
+          this.showBanner(String(step), 1.1);
+          arenaAudio.playCountdownBeep(step);
+        }
+        this.updateCamera(dt, false);
+        this.emitHud();
+        return;
+      }
+      this.showBanner('GO!', 0.85);
+      arenaAudio.playBell();
     }
 
     this.matchElapsed += dt;
@@ -1117,6 +1623,7 @@ export class ArenaEngine {
         actor.hp = Math.max(0, actor.hp - 9);
         actor.hitFlashTimer = 0.08;
         actor.lastHitMethod = 'hazard';
+        this.checkArmorBreak(actor);
         this.spawnBurst(actor.x, actor.y - 40, 14, '#F43F5E', 'spark');
         this.spawnCallout(actor.x, actor.y - 88, 'LASER -9', '#F43F5E');
         this.trauma = Math.min(1, this.trauma + 0.35);
@@ -1183,6 +1690,7 @@ export class ArenaEngine {
     defender.hp = Math.max(0, defender.hp - dmg);
     defender.hitFlashTimer = 0.065;
     defender.lastHitMethod = attacker.action === 'stunned' ? 'parry_counter' : kind;
+    this.checkArmorBreak(defender);
     attacker.damageDealt += dmg;
     attacker.comboHits += 1;
     attacker.comboWindow = 1.4;
@@ -1268,6 +1776,7 @@ export class ArenaEngine {
             actor.vx += (actor.x >= 0 ? 1 : -1) * 280;
             actor.grounded = false;
             actor.hp = Math.max(0, actor.hp - 6);
+            this.checkArmorBreak(actor);
             this.spawnCallout(actor.x, actor.y - 90, 'SHOCK -6', '#FBBF24');
           }
         }
@@ -1330,6 +1839,21 @@ export class ArenaEngine {
     });
   }
 
+  private checkArmorBreak(actor: FighterActor): void {
+    if (actor.armorId === 'none' || actor.armorBroken) return;
+    const breakThreshold = Math.round(actor.maxHp * 0.35);
+    if (actor.hp > 0 && actor.hp <= breakThreshold) {
+      actor.armorBroken = true;
+      const armor = ARMOR_DEFINITIONS[actor.armorId];
+      this.spawnBurst(actor.x, actor.y - 46, 16, armor.primaryHex, 'spark');
+      this.spawnBurst(actor.x, actor.y - 46, 10, armor.trimHex, 'spark');
+      this.spawnRing(actor.x, actor.y - 46, armor.trimHex);
+      this.spawnCallout(actor.x, actor.y - 114, 'ARMOR BROKEN!', armor.trimHex);
+      this.trauma = Math.min(1, this.trauma + 0.32);
+      arenaAudio.playArmorBreak();
+    }
+  }
+
   private showBanner(text: string, duration: number): void {
     this.combatBanner = text;
     this.combatBannerTimer = duration;
@@ -1340,12 +1864,13 @@ export class ArenaEngine {
     const oHp = Math.round(this.opponent.hp);
     const pStm = Math.round(this.player.stamina / 4) * 4;
     const parryReady = this.player.stamina >= 20;
+    const armorBroken = this.player.armorBroken;
     const timer = Math.ceil(this.matchTimeRemaining);
     const replayPct =
       this.replayFrames.length > 0
         ? Math.round((this.replayIndex / this.replayFrames.length) * 100)
         : 0;
-    const key = `${pHp}|${oHp}|${pStm}|${parryReady}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.replayPlaying}|${replayPct}`;
+    const key = `${pHp}|${this.player.maxHp}|${oHp}|${this.opponent.maxHp}|${pStm}|${parryReady}|${armorBroken}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.stratum.name}|${this.replayPlaying}|${replayPct}`;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
 
@@ -1354,6 +1879,7 @@ export class ArenaEngine {
       playerMaxHp: this.player.maxHp,
       playerStamina: Math.round(this.player.stamina),
       playerParryReady: parryReady,
+      playerArmorBroken: armorBroken,
       opponentHp: oHp,
       opponentMaxHp: this.opponent.maxHp,
       opponentStamina: Math.round(this.opponent.stamina),
@@ -1365,6 +1891,7 @@ export class ArenaEngine {
       crowdBackingChallengerPct: this.crowdBackingChallenger,
       comboCount: this.player.comboHits,
       combatBanner: this.combatBanner,
+      arenaName: this.stratum.name,
       isReplayMode: this.replayPlaying,
       replayProgress:
         this.replayFrames.length > 0
@@ -1411,6 +1938,8 @@ export class ArenaEngine {
       headgear: a.headgear,
       backGear: a.backGear,
       aura: a.aura,
+      armorId: a.armorId,
+      armorBroken: a.armorBroken,
       cyberTier: a.cyberTier,
       scarsCount: a.scarsCount,
       isBoss: a.isBoss,
@@ -1660,20 +2189,148 @@ export class ArenaEngine {
   ): void {
     const parallaxX = -camX * 0.18;
     const parallaxY = (-camY * 0.15) % 160;
+    const sid = this.stratum.id;
+    const accent = this.stratum.accentHex;
     ctx.save();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-    for (let i = -3; i <= 3; i++) {
-      const gx = w * 0.5 + i * 240 + parallaxX;
-      ctx.fillRect(gx - 18, 0, 36, h);
+
+    if (sid === 1) {
+      // Stratum 1: The Rust Pit — riveted steel I-beams & diagonal crane trusses
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.04)';
+      for (let i = -3; i <= 3; i++) {
+        const gx = w * 0.5 + i * 230 + parallaxX;
+        ctx.fillRect(gx - 18, 0, 36, h);
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(gx - 8, 0, 16, h);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.04)';
+      }
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.08)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = -3; i < 3; i++) {
+        const x1 = w * 0.5 + i * 230 + parallaxX;
+        const x2 = x1 + 230;
+        for (let y = parallaxY - 160; y < h; y += 160) {
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y + 160);
+          ctx.moveTo(x2, y);
+          ctx.lineTo(x1, y + 160);
+        }
+      }
+      ctx.stroke();
+    } else if (sid === 2) {
+      // Stratum 2: The Steam Foundry — giant twin boiler silhouettes, pipes & furnace glow
+      const glow = ctx.createRadialGradient(w * 0.5, h * 0.85, 20, w * 0.5, h * 0.85, w * 0.55);
+      glow.addColorStop(0, 'rgba(251, 146, 60, 0.16)');
+      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const offset of [-320, 0, 320]) {
+        const bx = w * 0.5 + offset + parallaxX * 0.9;
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.05)';
+        ctx.fillRect(bx - 64, h * 0.12, 128, h * 0.88);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.12)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bx, h * 0.34 + parallaxY * 0.2, 34, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (sid === 3) {
+      // Stratum 3: Mag-Rail Yards — overhead rail viaducts, pylons & high-voltage arcs
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.lineWidth = 3;
+      for (const yRatio of [0.22, 0.48]) {
+        const ry = h * yRatio + parallaxY * 0.25;
+        ctx.beginPath();
+        ctx.moveTo(0, ry);
+        ctx.lineTo(w, ry);
+        ctx.moveTo(0, ry + 14);
+        ctx.lineTo(w, ry + 14);
+        ctx.stroke();
+      }
+      for (let i = -3; i <= 3; i++) {
+        const px = w * 0.5 + i * 240 + parallaxX;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+        ctx.fillRect(px - 10, 0, 20, h);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.fillRect(px - 16, h * 0.21 + parallaxY * 0.25, 32, 6);
+      }
+    } else if (sid === 4) {
+      // Stratum 4: The Neon Syndicate — glass tower skyline & geometric neon diamond grid
+      const towers = [-420, -270, -140, 0, 150, 290, 430];
+      const heights = [0.68, 0.52, 0.78, 0.86, 0.62, 0.74, 0.56];
+      towers.forEach((tx, idx) => {
+        const x = w * 0.5 + tx + parallaxX * 0.85;
+        const th = h * heights[idx];
+        ctx.fillStyle = 'rgba(45, 212, 191, 0.045)';
+        ctx.fillRect(x - 42, h - th, 84, th);
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.16)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - 42, h - th, 84, th);
+        ctx.fillStyle = 'rgba(45, 212, 191, 0.25)';
+        ctx.fillRect(x - 36, h - th + 10, 72, 3);
+      });
+    } else if (sid === 5) {
+      // Stratum 5: Zero-G Spire Shaft — starfield & concentric orbital gyro rings
+      ctx.fillStyle = 'rgba(191, 219, 254, 0.35)';
+      for (let i = 0; i < 38; i++) {
+        const sx = ((i * 197 + parallaxX * 0.4) % w + w) % w;
+        const sy = ((i * 113 + parallaxY * 0.5) % h + h) % h;
+        ctx.fillRect(sx, sy, (i % 3) + 1, (i % 3) + 1);
+      }
+      ctx.save();
+      ctx.translate(w * 0.5 + parallaxX * 0.5, h * 0.44);
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.14)';
+      ctx.lineWidth = 2;
+      for (const r of [120, 210, 310]) {
+        ctx.rotate(this.animClock * (r === 210 ? -0.18 : 0.12));
+        ctx.setLineDash([28, 18]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else if (sid === 6) {
+      // Stratum 6: Laser Containment — vault armor blast ribs & crimson laser lattice
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.045)';
+      for (let i = -2; i <= 2; i++) {
+        const vx = w * 0.5 + i * 260 + parallaxX;
+        ctx.fillRect(vx - 26, 0, 52, h);
+      }
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.16)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let y = parallaxY; y < h; y += 110) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+      }
+      ctx.stroke();
+    } else {
+      // Stratum 7: The Apex Throne — golden solar sanctum halo & sovereign monolith columns
+      const halo = ctx.createRadialGradient(w * 0.5, h * 0.4, 10, w * 0.5, h * 0.4, w * 0.45);
+      halo.addColorStop(0, 'rgba(251, 191, 36, 0.2)');
+      halo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = `${accent}2E`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(w * 0.5 + parallaxX * 0.4, h * 0.4, 180, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        const gx = w * 0.5 + i * 210 + parallaxX;
+        ctx.fillRect(gx - 20, 0, 40, h);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+        ctx.fillRect(gx - 20, 0, 40, 12);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
+      }
     }
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let y = parallaxY; y < h; y += 160) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-    }
-    ctx.stroke();
+
     ctx.restore();
   }
 

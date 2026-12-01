@@ -25,7 +25,7 @@ export const SpireModal: React.FC<SpireModalProps> = ({
   const strataTopDown = [...STRATA].reverse();
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090D]/85">
+    <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090D]/85">
       <div className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
@@ -77,6 +77,9 @@ export const SpireModal: React.FC<SpireModalProps> = ({
                     <span>{s.mapLayout.portals.length} Portals</span>
                     <span aria-hidden="true">·</span>
                     <span>{s.hazardLabel}</span>
+                    {save.savedArenas.includes(s.id) && (
+                      <span className="text-amber-400 font-bold">· ★ SAVED ARENA</span>
+                    )}
                   </div>
 
                   <div className="flex items-baseline gap-3">

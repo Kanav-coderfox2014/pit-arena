@@ -1,48 +1,106 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArmoryModal } from './components/ArmoryModal';
 import { HudOverlay } from './components/HudOverlay';
 import { OutcomeModal } from './components/OutcomeModal';
 import { PauseModal } from './components/PauseModal';
+import { SocialModal } from './components/SocialModal';
 import { SpireModal } from './components/SpireModal';
-import { TitleScreen } from './components/TitleScreen';
+import { TitleScreen, type PhoneModePref } from './components/TitleScreen';
+import { TouchControls } from './components/TouchControls';
 import { arenaAudio } from './game/audio';
 import {
   BOSS_CONTRACT_REQUIRED_WINS,
   DEFAULT_SAVE_DATA,
+  MATCHMAKING_WAIT_SECONDS,
 } from './game/constants';
 import { ArenaEngine } from './game/engine';
 import {
   applyMatchOutcome,
+  applyReceivedGift,
   cashOutPocket,
   decodeChallengeDNA,
+  deductCredsForGift,
+  ensurePlayerIdentity,
+  isSelfChallengeGhost,
+  pickDisguisedOnlineOpponent,
+  pickRandomArenaId,
   pickStratumOpponent,
   prepareDoubleDown,
+  removeFriendFromSave,
+  toggleSavedArena,
   unlockCustomChroma,
   unlockOrEquipAccessory,
+  unlockOrEquipArmor,
   unlockOrEquipColor,
   unlockOrEquipRig,
+  upsertFriend,
+  getStratum,
 } from './game/rules';
 import type {
+  ArmorId,
   AuraId,
   BackAccessoryId,
   GamePhase,
+  GiftCategory,
+  GiftPayload,
   HeadAccessoryId,
   HudLiveState,
+  IncomingDuelInvite,
   MatchResultSnapshot,
+  OnlineFighterSnapshot,
+  OnlinePlayerSummary,
   PhysicsTuning,
   PlayerSaveData,
   RigId,
   RivalFighter,
 } from './game/types';
+import { OnlineClient } from './services/onlineClient';
 
 const STORAGE_KEY = 'iron_spire_save_v1';
+const PHONE_MODE_KEY = 'iron_spire_phone_mode_v1';
+
+function createFreshSaveData(): PlayerSaveData {
+  const withId = ensurePlayerIdentity(DEFAULT_SAVE_DATA);
+  return {
+    ...withId,
+    handle: `SPIRE_${withId.friendCode.slice(-4)}`,
+  };
+}
+
+function loadPhoneModePref(): PhoneModePref {
+  try {
+    const val = localStorage.getItem(PHONE_MODE_KEY);
+    if (val === 'auto' || val === 'on' || val === 'off') return val;
+  } catch {
+    // Ignore
+  }
+  return 'auto';
+}
+
+function detectTouchMobileViewport(): {
+  width: number;
+  height: number;
+  isTouchOrNarrow: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { width: 1280, height: 720, isTouchOrNarrow: false };
+  }
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const coarse =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const maxTouch = typeof navigator !== 'undefined' ? navigator.maxTouchPoints > 0 : false;
+  const isTouchOrNarrow = coarse || maxTouch || Math.min(width, height) <= 680;
+  return { width, height, isTouchOrNarrow };
+}
 
 function loadSaveData(): PlayerSaveData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_SAVE_DATA;
+    if (!raw) return createFreshSaveData();
     const parsed = JSON.parse(raw) as Partial<PlayerSaveData>;
-    return {
+    const merged: PlayerSaveData = {
       ...DEFAULT_SAVE_DATA,
       ...parsed,
       tuning: { ...DEFAULT_SAVE_DATA.tuning, ...(parsed.tuning ?? {}) },
@@ -50,17 +108,32 @@ function loadSaveData(): PlayerSaveData {
         ...DEFAULT_SAVE_DATA.appearance,
         ...(parsed.appearance ?? {}),
       },
+      armorId: parsed.armorId ?? DEFAULT_SAVE_DATA.armorId,
+      unlockedArmors: Array.isArray(parsed.unlockedArmors)
+        ? parsed.unlockedArmors
+        : DEFAULT_SAVE_DATA.unlockedArmors,
       unlockedAccessories: Array.isArray(parsed.unlockedAccessories)
         ? parsed.unlockedAccessories
         : DEFAULT_SAVE_DATA.unlockedAccessories,
       unlockedColors: Array.isArray(parsed.unlockedColors)
         ? parsed.unlockedColors
         : DEFAULT_SAVE_DATA.unlockedColors,
+      savedArenas: Array.isArray(parsed.savedArenas)
+        ? parsed.savedArenas
+        : DEFAULT_SAVE_DATA.savedArenas,
+      friends: Array.isArray(parsed.friends)
+        ? parsed.friends
+        : DEFAULT_SAVE_DATA.friends,
+      soundVolume:
+        typeof parsed.soundVolume === 'number'
+          ? Math.max(0, Math.min(1, parsed.soundVolume))
+          : DEFAULT_SAVE_DATA.soundVolume,
       lineage: { ...DEFAULT_SAVE_DATA.lineage, ...(parsed.lineage ?? {}) },
       heuristic: { ...DEFAULT_SAVE_DATA.heuristic, ...(parsed.heuristic ?? {}) },
     };
+    return ensurePlayerIdentity(merged);
   } catch {
-    return DEFAULT_SAVE_DATA;
+    return createFreshSaveData();
   }
 }
 
@@ -69,6 +142,7 @@ const INITIAL_HUD: HudLiveState = {
   playerMaxHp: 100,
   playerStamina: 100,
   playerParryReady: true,
+  playerArmorBroken: false,
   opponentHp: 100,
   opponentMaxHp: 100,
   opponentStamina: 100,
@@ -80,6 +154,7 @@ const INITIAL_HUD: HudLiveState = {
   crowdBackingChallengerPct: 52,
   comboCount: 0,
   combatBanner: null,
+  arenaName: 'The Rust Pit',
   isReplayMode: false,
   replayProgress: 0,
 };
@@ -87,6 +162,7 @@ const INITIAL_HUD: HudLiveState = {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ArenaEngine | null>(null);
+  const onlineClientRef = useRef<OnlineClient | null>(null);
 
   const [save, setSave] = useState<PlayerSaveData>(() => loadSaveData());
   const [phase, setPhase] = useState<GamePhase>('title');
@@ -94,21 +170,67 @@ export default function App() {
   const [lastResult, setLastResult] = useState<MatchResultSnapshot | null>(null);
   const [showSpire, setShowSpire] = useState(false);
   const [showArmory, setShowArmory] = useState(false);
+  const [showSocial, setShowSocial] = useState(false);
+  const [socialInitialTab, setSocialInitialTab] = useState<'quickmatch' | 'friends'>(
+    'quickmatch'
+  );
   const [isReplayActive, setIsReplayActive] = useState(false);
 
+  // Online & Social State
+  const [isOnlineConnected, setIsOnlineConnected] = useState(false);
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
+  const [incomingInvites, setIncomingInvites] = useState<IncomingDuelInvite[]>([]);
+  const [isSearchingMatch, setIsSearchingMatch] = useState(false);
+  const [searchDeadlineMs, setSearchDeadlineMs] = useState<number>(0);
+  const [searchSecondsLeft, setSearchSecondsLeft] = useState(MATCHMAKING_WAIT_SECONDS);
+  const [socialStatusMsg, setSocialStatusMsg] = useState<string | null>(null);
+  const [giftToast, setGiftToast] = useState<string | null>(null);
+  const [phoneModePref, setPhoneModePref] = useState<PhoneModePref>(() =>
+    loadPhoneModePref()
+  );
+  const [viewport, setViewport] = useState(() => detectTouchMobileViewport());
+
   const activeOpponentRef = useRef<RivalFighter>(pickStratumOpponent(save));
+  const activeOnlineMatchRef = useRef<{
+    matchId: string;
+    opponent: OnlineFighterSnapshot;
+    isFriendDuel: boolean;
+  } | null>(null);
+  const recentBotHandlesRef = useRef<string[]>([]);
   const saveRef = useRef(save);
   const phaseRef = useRef(phase);
 
   useEffect(() => {
     saveRef.current = save;
+    arenaAudio.setVolume(save.soundVolume);
     arenaAudio.setMuted(save.soundMuted);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
     } catch {
       // Ignore storage quota errors
     }
+    onlineClientRef.current?.syncProfile(save);
   }, [save]);
+
+  const handleToggleMute = useCallback(() => {
+    setSave((prev) => {
+      const nextMuted = !prev.soundMuted;
+      return {
+        ...prev,
+        soundMuted: nextMuted,
+        soundVolume: !nextMuted && prev.soundVolume === 0 ? 0.5 : prev.soundVolume,
+      };
+    });
+  }, []);
+
+  const handleChangeVolume = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setSave((prev) => ({
+      ...prev,
+      soundVolume: clamped,
+      soundMuted: clamped === 0,
+    }));
+  }, []);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -116,22 +238,100 @@ export default function App() {
   }, [phase]);
 
   useEffect(() => {
-    engineRef.current?.setSuspendedForModal(showSpire || showArmory);
-  }, [showSpire, showArmory]);
+    engineRef.current?.setSuspendedForModal(
+      (showSpire || showArmory || showSocial) && !activeOnlineMatchRef.current
+    );
+  }, [showSpire, showArmory, showSocial]);
+
+  useEffect(() => {
+    const updateViewport = () => setViewport(detectTouchMobileViewport());
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+    };
+  }, []);
+
+  const phoneModeActive =
+    phoneModePref === 'on' || (phoneModePref === 'auto' && viewport.isTouchOrNarrow);
+  const isPortrait = viewport.height > viewport.width;
+  const rotateToLandscape =
+    phoneModeActive && isPortrait && (phase === 'playing' || phase === 'paused');
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      engineRef.current?.forceResize();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [rotateToLandscape, viewport.width, viewport.height, phase]);
+
+  const handleCyclePhoneMode = useCallback(() => {
+    setPhoneModePref((prev) => {
+      const next: PhoneModePref =
+        prev === 'auto' ? 'on' : prev === 'on' ? 'off' : 'auto';
+      try {
+        localStorage.setItem(PHONE_MODE_KEY, next);
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const tryLockMobileLandscape = useCallback(() => {
+    if (!phoneModeActive) return;
+    try {
+      const ori = (
+        screen as unknown as {
+          orientation?: { lock?: (mode: string) => Promise<void> };
+        }
+      ).orientation;
+      void ori?.lock?.('landscape')?.catch(() => {});
+    } catch {
+      // Orientation lock unsupported in desktop or non-fullscreen browsers; CSS landscape rotation handles it
+    }
+  }, [phoneModeActive]);
+
+  const processIncomingGifts = useCallback((gifts: GiftPayload[]) => {
+    if (!gifts || gifts.length === 0) return;
+    setSave((prev) => {
+      let updated = prev;
+      for (const g of gifts) {
+        updated = applyReceivedGift(updated, g);
+      }
+      return updated;
+    });
+    const latest = gifts[gifts.length - 1];
+    setGiftToast(
+      gifts.length === 1
+        ? `Gift received from ${latest.fromHandle}: ${latest.itemName} unlocked!`
+        : `Received ${gifts.length} gifts from friends! Latest: ${latest.itemName}`
+    );
+    setTimeout(() => setGiftToast(null), 5000);
+    onlineClientRef.current?.ackGifts(
+      saveRef.current.playerId,
+      gifts.map((g) => g.id)
+    );
+  }, []);
 
   const startFightWithOpponent = useCallback(
     (nextSave: PlayerSaveData, opponent: RivalFighter) => {
+      activeOnlineMatchRef.current = null;
       activeOpponentRef.current = opponent;
+      setIsSearchingMatch(false);
       setLastResult(null);
       setIsReplayActive(false);
       setShowSpire(false);
       setShowArmory(false);
+      setShowSocial(false);
       setPhase('playing');
       document.body.dataset.state = 'playing';
+      tryLockMobileLandscape();
       engineRef.current?.startMatch(nextSave, opponent);
       canvasRef.current?.focus();
     },
-    []
+    [tryLockMobileLandscape]
   );
 
   const handleStartNormalMatch = useCallback(() => {
@@ -140,6 +340,50 @@ export default function App() {
     const rival = pickStratumOpponent(current, { forceBoss });
     startFightWithOpponent(current, rival);
   }, [startFightWithOpponent]);
+
+  const handleStartQuickMatch = useCallback(() => {
+    setSocialInitialTab('quickmatch');
+    setShowSocial(true);
+    setSocialStatusMsg(null);
+    setIsSearchingMatch(true);
+    setSearchSecondsLeft(MATCHMAKING_WAIT_SECONDS);
+    setSearchDeadlineMs(Date.now() + MATCHMAKING_WAIT_SECONDS * 1000);
+
+    if (onlineClientRef.current && isOnlineConnected) {
+      onlineClientRef.current.joinMatchmaking(
+        saveRef.current.currentStratum,
+        recentBotHandlesRef.current
+      );
+    }
+  }, [isOnlineConnected]);
+
+  const handleCancelQuickMatch = useCallback(() => {
+    setIsSearchingMatch(false);
+    onlineClientRef.current?.leaveMatchmaking();
+  }, []);
+
+  // Countdown tick for 10-second matchmaking wait
+  useEffect(() => {
+    if (!isSearchingMatch) return;
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((searchDeadlineMs - Date.now()) / 1000));
+      setSearchSecondsLeft(remaining);
+      // Fallback safety if offline/disconnected when countdown reaches 0
+      if (remaining <= 0 && !isOnlineConnected) {
+        const randomArenaId = pickRandomArenaId();
+        const opp = pickDisguisedOnlineOpponent(
+          randomArenaId,
+          [...recentBotHandlesRef.current, saveRef.current.handle]
+        );
+        recentBotHandlesRef.current = [
+          opp.handle,
+          ...recentBotHandlesRef.current,
+        ].slice(0, 12);
+        startFightWithOpponent(saveRef.current, opp);
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isOnlineConnected, isSearchingMatch, searchDeadlineMs, startFightWithOpponent]);
 
   const handlePauseToggle = useCallback(() => {
     if (phaseRef.current === 'playing') {
@@ -166,6 +410,9 @@ export default function App() {
       onPauseToggle: () => {
         handlePauseToggle();
       },
+      onOnlineInput: (matchId, input) => {
+        onlineClientRef.current?.sendCombatInput(matchId, input);
+      },
       onMatchEnd: (summary) => {
         const opp = activeOpponentRef.current;
         const currSave = saveRef.current;
@@ -176,19 +423,34 @@ export default function App() {
           matchHeuristics: summary.matchHeuristics,
         });
 
+        const isOnline = Boolean(
+          activeOnlineMatchRef.current || opp.isOnlineHuman || opp.isDisguisedOnlineBot
+        );
+        activeOnlineMatchRef.current = null;
+        const matchStratumId =
+          isOnline || opp.isFriendChallenge ? opp.stratumId : currSave.currentStratum;
+
         setSave(outcome.nextSave);
         setLastResult({
           won: summary.won,
+          winnerHandle: summary.won ? currSave.handle : opp.handle,
           isBossMatch: Boolean(opp.isBoss),
           isRivalryMatch: Boolean(
             currSave.pendingRivalry &&
               currSave.pendingRivalry.rivalHandle === opp.handle
           ),
           isFriendChallenge: Boolean(opp.isFriendChallenge),
+          isOnlineMatch: isOnline,
           opponentHandle: opp.handle,
           opponentTitle: opp.title,
           opponentRig: opp.rigId,
-          stratumId: currSave.currentStratum,
+          opponentArmorId: opp.armorId ?? 'none',
+          opponentAppearance: opp.appearance,
+          opponentCyberTier: opp.cyberLimbTier,
+          opponentScarsCount: opp.scarsCount,
+          opponentFriendCode: opp.friendCode,
+          opponentPlayerId: opp.playerId,
+          stratumId: matchStratumId,
           durationSec: summary.durationSec,
           playerHpRemaining: summary.playerHpRemaining,
           playerMaxHp: summary.playerMaxHp,
@@ -222,13 +484,28 @@ export default function App() {
 
     if (fightParam) {
       const friendGhost = decodeChallengeDNA(fightParam);
-      if (friendGhost) {
+      if (friendGhost && isSelfChallengeGhost(saveRef.current, friendGhost)) {
+        document.body.dataset.state = 'title';
+        engine.initExhibitionDuel(saveRef.current.currentStratum);
+        try {
+          window.history.replaceState({}, '', window.location.pathname);
+        } catch {
+          // Ignore
+        }
+        setGiftToast(
+          'That is your own Fight Me link — send it to a friend to challenge your build!'
+        );
+        setTimeout(() => setGiftToast(null), 5000);
+      } else if (friendGhost) {
         const syncedSave = {
           ...saveRef.current,
           currentStratum: friendGhost.stratumId,
         };
         setSave(syncedSave);
         startFightWithOpponent(syncedSave, friendGhost);
+      } else {
+        document.body.dataset.state = 'title';
+        engine.initExhibitionDuel(saveRef.current.currentStratum);
       }
     } else if (autostart) {
       handleStartNormalMatch();
@@ -242,6 +519,163 @@ export default function App() {
       engineRef.current = null;
     };
   }, [handlePauseToggle, handleStartNormalMatch, startFightWithOpponent]);
+
+  // Mount WebSocket + REST OnlineClient once
+  useEffect(() => {
+    const client = new OnlineClient(saveRef.current, {
+      onConnectionChange: (connected) => {
+        setIsOnlineConnected(connected);
+      },
+      onPresenceList: (players) => {
+        setOnlinePlayers(players);
+      },
+      onFriendsUpdated: (friends) => {
+        setSave((prev) => {
+          let next = prev;
+          for (const f of friends) {
+            next = upsertFriend(next, f);
+          }
+          return next;
+        });
+      },
+      onGiftsReceived: (gifts) => {
+        processIncomingGifts(gifts);
+      },
+      onInviteReceived: (invite) => {
+        setIncomingInvites((prev) => {
+          const filtered = prev.filter((i) => i.inviteId !== invite.inviteId);
+          return [invite, ...filtered];
+        });
+      },
+      onInviteSent: (toHandle) => {
+        setSocialStatusMsg(`1v1 challenge sent to ${toHandle}. Waiting for response...`);
+      },
+      onInviteDeclined: (fromHandle) => {
+        setSocialStatusMsg(`${fromHandle} declined your 1v1 challenge.`);
+      },
+      onInviteError: (message) => {
+        setSocialStatusMsg(message);
+      },
+      onMatchmakingQueued: (timeoutMs, queuedAt) => {
+        setIsSearchingMatch(true);
+        const deadline = queuedAt + timeoutMs;
+        setSearchDeadlineMs(deadline);
+        setSearchSecondsLeft(Math.max(1, Math.ceil((deadline - Date.now()) / 1000)));
+      },
+      onMatchmakingBotReady: (opponent) => {
+        recentBotHandlesRef.current = [
+          opponent.handle,
+          ...recentBotHandlesRef.current,
+        ].slice(0, 12);
+        startFightWithOpponent(saveRef.current, opponent);
+      },
+      onOnlineMatchStart: ({
+        matchId,
+        stratumId,
+        youPlayerId,
+        opponent,
+        isFriendDuel,
+        initialState,
+      }) => {
+        setIsSearchingMatch(false);
+        setSocialStatusMsg(null);
+        setIncomingInvites((prev) =>
+          prev.filter((i) => i.fromPlayerId !== opponent.playerId)
+        );
+        activeOnlineMatchRef.current = { matchId, opponent, isFriendDuel };
+
+        const syncedSave =
+          saveRef.current.currentStratum !== stratumId
+            ? { ...saveRef.current, currentStratum: stratumId }
+            : saveRef.current;
+        if (syncedSave !== saveRef.current) {
+          setSave(syncedSave);
+        }
+
+        const rivalProxy: RivalFighter = {
+          id: opponent.playerId,
+          playerId: opponent.playerId,
+          friendCode: opponent.friendCode,
+          handle: opponent.handle,
+          title: opponent.title,
+          stratumId,
+          rankPosition: opponent.spireRank,
+          rigId: opponent.rigId,
+          tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
+          heuristic: {
+            aggression: 0.5,
+            jumpRate: 0.3,
+            kickRatio: 0.4,
+            parryReflex: 0.3,
+            dashFrequency: 0.4,
+            matchesSampled: 1,
+          },
+          cyberLimbTier: opponent.cyberTier,
+          scarsCount: opponent.scarsCount,
+          trophyHeld: null,
+          accentColor: opponent.appearance.accentColor,
+          appearance: opponent.appearance,
+          armorId: opponent.armorId,
+          isOnlineHuman: true,
+        };
+        activeOpponentRef.current = rivalProxy;
+
+        setLastResult(null);
+        setIsReplayActive(false);
+        setShowSpire(false);
+        setShowArmory(false);
+        setShowSocial(false);
+        setPhase('playing');
+        document.body.dataset.state = 'playing';
+        tryLockMobileLandscape();
+        engineRef.current?.startOnlineMatch(youPlayerId, initialState);
+        canvasRef.current?.focus();
+      },
+      onOnlineMatchState: (state) => {
+        engineRef.current?.applyOnlineSnapshot(state);
+      },
+      onOnlineMatchEnded: ({
+        matchId,
+        winnerPlayerId,
+        koMethod,
+        durationSec,
+        fighters,
+      }) => {
+        if (!activeOnlineMatchRef.current || activeOnlineMatchRef.current.matchId !== matchId) {
+          return;
+        }
+        engineRef.current?.finishOnlineMatch({
+          won: winnerPlayerId === saveRef.current.playerId,
+          durationSec,
+          koMethod,
+          fighters,
+        });
+      },
+    });
+
+    onlineClientRef.current = client;
+    client.connect();
+    void client.syncWithServer(saveRef.current).then((res) => {
+      if (!res) return;
+      if (res.friends.length > 0) {
+        setSave((prev) => {
+          let next = prev;
+          for (const f of res.friends) {
+            next = upsertFriend(next, f);
+          }
+          return next;
+        });
+      }
+      if (res.pendingGifts.length > 0) {
+        processIncomingGifts(res.pendingGifts);
+      }
+    });
+
+    return () => {
+      client.destroy();
+      onlineClientRef.current = null;
+    };
+  }, [processIncomingGifts, startFightWithOpponent]);
 
   // Global keyboard shortcuts for Title start (Enter/Space), Mute [M], Restart [R]
   useEffect(() => {
@@ -257,7 +691,9 @@ export default function App() {
       }
 
       if (phaseRef.current === 'playing' && e.code === 'KeyR' && !e.repeat) {
-        startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+        if (!activeOnlineMatchRef.current) {
+          startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+        }
         return;
       }
 
@@ -265,6 +701,7 @@ export default function App() {
         phaseRef.current === 'title' &&
         !showSpire &&
         !showArmory &&
+        !showSocial &&
         (e.code === 'Enter' || e.code === 'Space')
       ) {
         e.preventDefault();
@@ -274,13 +711,18 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleStartNormalMatch, showArmory, showSpire, startFightWithOpponent]);
+  }, [handleStartNormalMatch, showArmory, showSocial, showSpire, startFightWithOpponent]);
 
   const handleReturnTitle = () => {
+    if (activeOnlineMatchRef.current && phaseRef.current !== 'gameover') {
+      onlineClientRef.current?.forfeitMatch(activeOnlineMatchRef.current.matchId);
+      activeOnlineMatchRef.current = null;
+    }
     setLastResult(null);
     setIsReplayActive(false);
     setShowSpire(false);
     setShowArmory(false);
+    setShowSocial(false);
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
@@ -290,6 +732,14 @@ export default function App() {
   const handleDoubleDown = () => {
     const doubled = prepareDoubleDown(save);
     setSave(doubled);
+    if (lastResult?.isOnlineMatch) {
+      setLastResult(null);
+      setPhase('title');
+      document.body.dataset.state = 'title';
+      engineRef.current?.setPhase('title');
+      handleStartQuickMatch();
+      return;
+    }
     const nextRival = pickStratumOpponent(doubled);
     startFightWithOpponent(doubled, nextRival);
   };
@@ -327,8 +777,124 @@ export default function App() {
     setIsReplayActive(false);
   };
 
+  const handleAddFriend = useCallback(async (query: string) => {
+    const cleanQ = query.trim();
+    if (!cleanQ) {
+      return { ok: false, reason: 'Enter a valid Friend Code or Callsign.' };
+    }
+
+    if (onlineClientRef.current) {
+      const res = await onlineClientRef.current.addFriendByQuery(saveRef.current, cleanQ);
+      if (res.ok) {
+        setSave((prev) => {
+          let next = prev;
+          if (res.friend) next = upsertFriend(next, res.friend);
+          if (res.friends) {
+            for (const f of res.friends) {
+              next = upsertFriend(next, f);
+            }
+          }
+          return next;
+        });
+        return { ok: true };
+      }
+    }
+
+    // Fallback for Quick-Match / Fight Me Ghost opponents not registered on server
+    const opp = activeOpponentRef.current;
+    const matchesOpponent =
+      opp &&
+      ((opp.friendCode && opp.friendCode.toUpperCase() === cleanQ.toUpperCase()) ||
+        (opp.playerId && opp.playerId === cleanQ) ||
+        opp.handle.replace(/^@/, '').toUpperCase() === cleanQ.replace(/^@/, '').toUpperCase());
+
+    if (matchesOpponent && opp.playerId && opp.friendCode) {
+      const entry = {
+        playerId: opp.playerId,
+        friendCode: opp.friendCode,
+        handle: opp.handle.replace(/^@/, ''),
+        rigId: opp.rigId,
+        armorId: opp.armorId ?? ('none' as const),
+        spireRank: opp.rankPosition,
+        addedAt: Date.now(),
+      };
+      setSave((prev) => {
+        const next = upsertFriend(prev, entry);
+        void onlineClientRef.current?.syncWithServer(next);
+        return next;
+      });
+      return { ok: true };
+    }
+
+    return { ok: false, reason: 'Player not found. Check their Friend Code or Callsign.' };
+  }, []);
+
+  const handleToggleSaveArena = useCallback((stratumId: number) => {
+    setSave((prev) => toggleSavedArena(prev, stratumId));
+  }, []);
+
+  const handleRemoveFriend = useCallback((friendPlayerId: string) => {
+    setSave((prev) => removeFriendFromSave(prev, friendPlayerId));
+    void onlineClientRef.current?.removeFriend(saveRef.current.playerId, friendPlayerId);
+  }, []);
+
+  const handleChallengeFriend = useCallback(
+    (playerId: string, handle: string, stratumId?: number) => {
+      if (!onlineClientRef.current) return;
+      const arenaLabel = stratumId ? getStratum(stratumId).name : 'Random Arena';
+      setSocialStatusMsg(`Sending 1v1 Me invite (${arenaLabel}) to ${handle}...`);
+      onlineClientRef.current.sendDuelInvite(playerId, stratumId);
+    },
+    []
+  );
+
+  const handleRespondInvite = useCallback((inviteId: string, accepted: boolean) => {
+    setIncomingInvites((prev) => prev.filter((i) => i.inviteId !== inviteId));
+    onlineClientRef.current?.respondToInvite(inviteId, accepted);
+  }, []);
+
+  const handleGiftItem = useCallback(
+    async (
+      toPlayerId: string,
+      category: GiftCategory,
+      itemId: string,
+      cost: number
+    ): Promise<{ ok: boolean; reason?: string }> => {
+      if (!onlineClientRef.current) {
+        return { ok: false, reason: 'Server offline.' };
+      }
+      const deduct = deductCredsForGift(saveRef.current, cost);
+      if (!deduct.ok) {
+        return { ok: false, reason: deduct.reason };
+      }
+      setSave(deduct.nextSave);
+      const res = await onlineClientRef.current.sendGift({
+        save: deduct.nextSave,
+        toPlayerId,
+        category,
+        itemId,
+      });
+      if (!res.ok) {
+        // Roll back deduction if server failed
+        setSave((prev) => ({ ...prev, safeCreds: prev.safeCreds + cost }));
+        return { ok: false, reason: res.reason ?? 'Could not deliver gift.' };
+      }
+      return { ok: true };
+    },
+    []
+  );
+
+  const onlineFriendsCount = useMemo(() => {
+    const onlineIds = new Set(onlinePlayers.map((p) => p.playerId));
+    return save.friends.filter((f) => onlineIds.has(f.playerId)).length;
+  }, [onlinePlayers, save.friends]);
+
+  const mainStageClass = rotateToLandscape
+    ? 'fixed top-0 left-full w-[100dvh] h-[100dvw] origin-top-left rotate-90 overflow-hidden bg-[#0B0D11] select-none'
+    : 'relative w-[100dvw] h-[100dvh] overflow-hidden bg-[#0B0D11] select-none';
+
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#0B0D11] select-none">
+    <main data-landscape-rotated={rotateToLandscape ? 'true' : 'false'} className={mainStageClass}>
       {/* Isolated Full-Viewport 60fps Canvas */}
       <canvas
         ref={canvasRef}
@@ -337,11 +903,68 @@ export default function App() {
         className="block w-full h-full outline-none"
       />
 
+      {/* Gift Toast Notification */}
+      {giftToast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#131720] border border-emerald-400/60 text-emerald-300 px-4 py-2.5 rounded shadow-2xl text-xs font-mono-tabular font-semibold">
+          {giftToast}
+        </div>
+      )}
+
+      {/* Floating Incoming 1v1 Challenge Notification (when Social modal is closed) */}
+      {incomingInvites.length > 0 && !showSocial && phase !== 'playing' && (
+        <div className="fixed bottom-6 right-6 z-40 w-full max-w-sm bg-[#131720] border border-amber-500/60 rounded-md p-4 shadow-2xl space-y-2.5">
+          <div className="text-[11px] font-mono-tabular text-amber-400 font-bold">
+            1V1 ME CHALLENGE RECEIVED
+          </div>
+          <div className="text-sm font-semibold text-slate-100">
+            {incomingInvites[0].fromHandle} ({incomingInvites[0].fromFriendCode}) wants a live 1v1 match!
+          </div>
+          <div className="text-xs font-mono-tabular text-sky-300">
+            Arena:{' '}
+            {incomingInvites[0].stratumName ||
+              getStratum(incomingInvites[0].stratumId ?? incomingInvites[0].fromStratumId).name}
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => handleRespondInvite(incomingInvites[0].inviteId, true)}
+              className="flex-1 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] text-xs font-bold rounded cursor-pointer"
+            >
+              Accept 1v1
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRespondInvite(incomingInvites[0].inviteId, false)}
+              className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252D3D] border border-white/15 text-xs text-slate-300 rounded cursor-pointer"
+            >
+              Decline
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Title Screen Overlay */}
       {phase === 'title' && (
         <TitleScreen
           save={save}
+          soundMuted={save.soundMuted}
+          soundVolume={save.soundVolume}
+          onlineFriendsCount={onlineFriendsCount}
+          pendingInvitesCount={incomingInvites.length}
+          phoneModePref={phoneModePref}
+          phoneModeActive={phoneModeActive}
+          onCyclePhoneMode={handleCyclePhoneMode}
+          onToggleMute={handleToggleMute}
+          onChangeVolume={handleChangeVolume}
           onStartMatch={handleStartNormalMatch}
+          onOpenQuickMatch={() => {
+            setSocialInitialTab('quickmatch');
+            setShowSocial(true);
+          }}
+          onOpenFriends={() => {
+            setSocialInitialTab('friends');
+            setShowSocial(true);
+          }}
           onOpenSpire={() => setShowSpire(true)}
           onOpenArmory={() => setShowArmory(true)}
           onFightRivalry={handleFightRivalry}
@@ -354,46 +977,101 @@ export default function App() {
           hud={hud}
           save={save}
           isMuted={save.soundMuted}
-          onToggleMute={() =>
-            setSave((prev) => ({ ...prev, soundMuted: !prev.soundMuted }))
-          }
+          soundVolume={save.soundVolume}
+          touchControlsActive={phoneModeActive && phase === 'playing' && !isReplayActive}
+          onToggleMute={handleToggleMute}
+          onChangeVolume={handleChangeVolume}
           onPause={handlePauseToggle}
-          onRestart={() =>
-            startFightWithOpponent(saveRef.current, activeOpponentRef.current)
-          }
+          onRestart={() => {
+            if (activeOnlineMatchRef.current) {
+              handleReturnTitle();
+            } else {
+              startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+            }
+          }}
+          onOpenFriends={() => {
+            setSocialInitialTab('friends');
+            setShowSocial(true);
+          }}
           onExitReplay={handleExitReplay}
         />
       )}
 
+      {/* Phone Mode Dual-Thumb On-Screen Touch Controls */}
+      {phase === 'playing' &&
+        phoneModeActive &&
+        !isReplayActive &&
+        !showSpire &&
+        !showArmory &&
+        !showSocial && (
+          <TouchControls
+            parryReady={hud.playerParryReady}
+            onHoldChange={(ctrl, active) => {
+              engineRef.current?.setVirtualHold(ctrl, active);
+            }}
+            onTriggerAction={(action) => {
+              engineRef.current?.triggerVirtualAction(action);
+            }}
+          />
+        )}
+
       {/* Pause Modal */}
-      {phase === 'paused' && !showSpire && !showArmory && (
+      {phase === 'paused' && !showSpire && !showArmory && !showSocial && (
         <PauseModal
           save={save}
+          phoneModePref={phoneModePref}
+          phoneModeActive={phoneModeActive}
+          onCyclePhoneMode={handleCyclePhoneMode}
           onResume={handlePauseToggle}
-          onRestart={() =>
-            startFightWithOpponent(saveRef.current, activeOpponentRef.current)
-          }
+          onRestart={() => {
+            if (activeOnlineMatchRef.current) {
+              handleReturnTitle();
+            } else {
+              startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+            }
+          }}
           onOpenSpire={() => setShowSpire(true)}
           onOpenArmory={() => setShowArmory(true)}
+          onOpenFriends={() => {
+            setSocialInitialTab('friends');
+            setShowSocial(true);
+          }}
           onReturnTitle={handleReturnTitle}
         />
       )}
 
       {/* Victory / Defeat Outcome Modal */}
-      {phase === 'gameover' && lastResult && !isReplayActive && !showSpire && !showArmory && (
-        <OutcomeModal
-          result={lastResult}
-          save={save}
-          onDoubleDown={handleDoubleDown}
-          onCashOut={handleCashOut}
-          onFightBoss={() => handleFightBoss()}
-          onRematch={() => startFightWithOpponent(save, activeOpponentRef.current)}
-          onWatchReplay={handleWatchReplay}
-          onOpenSpire={() => setShowSpire(true)}
-          onOpenArmory={() => setShowArmory(true)}
-          onReturnTitle={handleReturnTitle}
-        />
-      )}
+      {phase === 'gameover' &&
+        lastResult &&
+        !isReplayActive &&
+        !showSpire &&
+        !showArmory &&
+        !showSocial && (
+          <OutcomeModal
+            result={lastResult}
+            save={save}
+            onDoubleDown={handleDoubleDown}
+            onCashOut={handleCashOut}
+            onFightBoss={() => handleFightBoss()}
+            onRematch={() => {
+              if (lastResult.isOnlineMatch) {
+                handleStartQuickMatch();
+              } else {
+                startFightWithOpponent(save, activeOpponentRef.current);
+              }
+            }}
+            onWatchReplay={handleWatchReplay}
+            onOpenSpire={() => setShowSpire(true)}
+            onOpenArmory={() => setShowArmory(true)}
+            onOpenFriends={() => {
+              setSocialInitialTab('friends');
+              setShowSocial(true);
+            }}
+            onToggleSaveArena={handleToggleSaveArena}
+            onReturnTitle={handleReturnTitle}
+            onAddOpponentFriend={handleAddFriend}
+          />
+        )}
 
       {/* The Spire Vertical Hierarchy Drawer */}
       {showSpire && (
@@ -416,15 +1094,56 @@ export default function App() {
         />
       )}
 
+      {/* Online 1v1 & Friends Drawer */}
+      {showSocial && (
+        <SocialModal
+          initialTab={socialInitialTab}
+          save={save}
+          isConnected={isOnlineConnected}
+          isMatchActive={phase === 'playing' || phase === 'paused'}
+          onlinePlayers={onlinePlayers}
+          isSearchingMatch={isSearchingMatch}
+          searchSecondsLeft={searchSecondsLeft}
+          incomingInvites={incomingInvites}
+          statusMessage={socialStatusMsg}
+          onClose={() => {
+            if (isSearchingMatch) {
+              handleCancelQuickMatch();
+            }
+            setShowSocial(false);
+          }}
+          onStartQuickMatch={handleStartQuickMatch}
+          onCancelQuickMatch={handleCancelQuickMatch}
+          onAddFriend={handleAddFriend}
+          onRemoveFriend={handleRemoveFriend}
+          onChallengeFriend={handleChallengeFriend}
+          onRespondInvite={handleRespondInvite}
+          onOpenArmoryForGift={() => {
+            setShowSocial(false);
+            setShowArmory(true);
+          }}
+          onLaunchFightUrl={(ghost) => {
+            startFightWithOpponent(saveRef.current, ghost);
+          }}
+        />
+      )}
+
       {/* Rig Workshop & Customizer Drawer */}
       {showArmory && (
         <ArmoryModal
           save={save}
           onClose={() => setShowArmory(false)}
           onSelectOrUnlockRig={(rigId: RigId) => {
-            const res = unlockOrEquipRig(save, rigId);
+            const res = unlockOrEquipRig(saveRef.current, rigId);
             if (res.ok) {
               setSave(res.nextSave);
+            }
+          }}
+          onSelectOrUnlockArmor={(armorId: ArmorId) => {
+            const res = unlockOrEquipArmor(saveRef.current, armorId);
+            if (res.ok) {
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerArmor(res.nextSave.armorId);
             }
           }}
           onUpdateTuning={(tuning: PhysicsTuning) => {
@@ -440,14 +1159,14 @@ export default function App() {
             }));
           }}
           onSelectOrUnlockColor={(kind, hex) => {
-            const res = unlockOrEquipColor(save, kind, hex);
+            const res = unlockOrEquipColor(saveRef.current, kind, hex);
             if (res.ok) {
               setSave(res.nextSave);
               engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
             }
           }}
           onUnlockCustomChroma={() => {
-            const res = unlockCustomChroma(save);
+            const res = unlockCustomChroma(saveRef.current);
             if (res.ok) {
               setSave(res.nextSave);
             }
@@ -456,11 +1175,17 @@ export default function App() {
             category: 'head' | 'back' | 'aura',
             id: HeadAccessoryId | BackAccessoryId | AuraId
           ) => {
-            const res = unlockOrEquipAccessory(save, category, id);
+            const res = unlockOrEquipAccessory(saveRef.current, category, id);
             if (res.ok) {
               setSave(res.nextSave);
               engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
             }
+          }}
+          onGiftItem={handleGiftItem}
+          onOpenFriends={() => {
+            setShowArmory(false);
+            setSocialInitialTab('friends');
+            setShowSocial(true);
           }}
         />
       )}

@@ -1,22 +1,29 @@
 import {
   ACCENT_COLOR_PRESETS,
+  ARMOR_DEFINITIONS,
   AURA_ACCESSORIES,
   BACK_ACCESSORIES,
   BOSS_CONTRACT_REQUIRED_WINS,
   CHASSIS_COLOR_PRESETS,
   CUSTOM_CHROMA_COST,
   DEFAULT_APPEARANCE,
+  DISGUISED_ONLINE_HANDLES,
+  DISGUISED_ONLINE_TITLES,
   HEAD_ACCESSORIES,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
   STRATA,
-} from './constants';
+} from './constants.ts';
 import type {
+  ArmorId,
   AuraId,
   BackAccessoryId,
   ChallengeDNA,
   DerivedRigStats,
   FighterAppearance,
+  FriendEntry,
+  GiftCategory,
+  GiftPayload,
   HeadAccessoryId,
   HeuristicProfile,
   PhysicsTuning,
@@ -25,7 +32,7 @@ import type {
   RivalFighter,
   RivalryEvent,
   StratumDefinition,
-} from './types';
+} from './types.ts';
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -42,9 +49,11 @@ export function getStratum(stratumId: number): StratumDefinition {
 export function computeDerivedRigStats(
   rigId: RigId,
   tuning: PhysicsTuning,
-  stratumId: number = 1
+  stratumId: number = 1,
+  armorId: ArmorId = 'none'
 ): DerivedRigStats {
   const rig = RIG_DEFINITIONS[rigId];
+  const armor = ARMOR_DEFINITIONS[armorId] ?? ARMOR_DEFINITIONS.none;
   const cog = clamp(tuning.centerOfGravity, 0, 100) / 100; // 0 = high/agile, 1 = low/grounded
   const mass = clamp(tuning.limbMass, 0, 100) / 100; // 0 = fast/light, 1 = heavy/hard
   const dash = clamp(tuning.dashImpulse, 0, 100) / 100; // 0 = tight regen, 1 = explosive dash
@@ -65,7 +74,7 @@ export function computeDerivedRigStats(
     airControl: (0.68 + (1 - cog) * 0.35) * rig.baseModifiers.airControlMul,
     gravityScale,
     staminaRegen: (24 + (1 - dash) * 10) * rig.baseModifiers.staminaRegenMul,
-    maxHp: 100, // Strict equality: horizontal mastery, zero stat-check HP bloat!
+    maxHp: 100 + armor.bonusHp,
   };
 }
 
@@ -103,6 +112,16 @@ export function pickStratumOpponent(
         backGear: stratum.id >= 5 ? 'jet_wings' : stratum.id >= 3 ? 'plasma_thrusters' : 'spiked_mantle',
         aura: stratum.id >= 6 ? 'void_ring' : stratum.id >= 3 ? 'arc_static' : 'ember_sparks',
       },
+      armorId:
+        stratum.id === 7
+          ? 'sovereign_gold'
+          : stratum.id >= 5
+          ? 'obsidian_carapace'
+          : stratum.id >= 3
+          ? 'titanium_aegis'
+          : stratum.id >= 2
+          ? 'scrap_vest'
+          : 'none',
       isBoss: true,
     };
   }
@@ -339,6 +358,44 @@ export function unlockOrEquipRig(
   };
 }
 
+export function unlockOrEquipArmor(
+  save: PlayerSaveData,
+  armorId: ArmorId
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const armor = ARMOR_DEFINITIONS[armorId];
+  if (!armor) {
+    return { ok: false, nextSave: save, reason: 'Unknown armor' };
+  }
+  if (armor.cost === 0 || save.unlockedArmors.includes(armorId)) {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedArmors: save.unlockedArmors.includes(armorId)
+          ? save.unlockedArmors
+          : [...save.unlockedArmors, armorId],
+        armorId,
+      },
+    };
+  }
+  if (save.safeCreds < armor.cost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${armor.cost} Safe Creds`,
+    };
+  }
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - armor.cost,
+      unlockedArmors: [...save.unlockedArmors, armorId],
+      armorId,
+    },
+  };
+}
+
 export function unlockOrEquipAccessory(
   save: PlayerSaveData,
   category: 'head' | 'back' | 'aura',
@@ -562,6 +619,9 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
       save.appearance.backGear,
       save.appearance.aura,
     ],
+    ar: save.armorId,
+    fc: save.friendCode || undefined,
+    pid: save.playerId || undefined,
   };
   const json = JSON.stringify(payload);
   // UTF-8 safe base64url encoding working in both Node and Browser
@@ -574,9 +634,22 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
   return b64;
 }
 
-export function decodeChallengeDNA(encoded: string): RivalFighter | null {
+export function extractChallengeToken(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  const idx = trimmed.indexOf('fight=');
+  if (idx !== -1) {
+    const after = trimmed.slice(idx + 6);
+    const amp = after.indexOf('&');
+    return amp !== -1 ? after.slice(0, amp) : after;
+  }
+  return trimmed;
+}
+
+export function decodeChallengeDNA(encodedOrUrl: string): RivalFighter | null {
   try {
-    if (!encoded || encoded.length > 800) return null;
+    const encoded = extractChallengeToken(encodedOrUrl);
+    if (!encoded || encoded.length > 2000) return null;
     const padded = encoded.replace(/-/g, '+').replace(/_/g, '/');
     const padLen = (4 - (padded.length % 4)) % 4;
     const b64 = padded + '='.repeat(padLen);
@@ -603,6 +676,7 @@ export function decodeChallengeDNA(encoded: string): RivalFighter | null {
           ...DEFAULT_APPEARANCE,
           accentColor: RIG_DEFINITIONS[dna.r].accentHex,
         };
+    const armorId: ArmorId = dna.ar && dna.ar in ARMOR_DEFINITIONS ? dna.ar : 'none';
 
     return {
       id: `challenge-${dna.h}`,
@@ -629,9 +703,269 @@ export function decodeChallengeDNA(encoded: string): RivalFighter | null {
       trophyHeld: dna.tr ?? null,
       accentColor: appearance.accentColor,
       appearance,
+      armorId,
+      friendCode: typeof dna.fc === 'string' ? dna.fc : undefined,
+      playerId: typeof dna.pid === 'string' ? dna.pid : undefined,
       isFriendChallenge: true,
     };
   } catch {
     return null;
   }
+}
+
+export function isSelfChallengeGhost(
+  save: Pick<PlayerSaveData, 'playerId' | 'friendCode'>,
+  ghost: Pick<RivalFighter, 'playerId' | 'friendCode'> | null | undefined
+): boolean {
+  if (!ghost) return false;
+  if (ghost.playerId && save.playerId && ghost.playerId === save.playerId) {
+    return true;
+  }
+  if (ghost.friendCode && save.friendCode && ghost.friendCode === save.friendCode) {
+    return true;
+  }
+  return false;
+}
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRandomCode(len = 4): string {
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  }
+  return out;
+}
+
+export function ensurePlayerIdentity(save: PlayerSaveData): PlayerSaveData {
+  if (save.playerId && save.friendCode) return save;
+  const playerId =
+    save.playerId ||
+    `plr_${Date.now().toString(36)}_${generateRandomCode(6).toLowerCase()}`;
+  const friendCode = save.friendCode || `IRON-${generateRandomCode(4)}`;
+  return {
+    ...save,
+    playerId,
+    friendCode,
+  };
+}
+
+export function upsertFriend(
+  save: PlayerSaveData,
+  friend: FriendEntry
+): PlayerSaveData {
+  if (!friend.playerId || friend.playerId === save.playerId) return save;
+  const existingIdx = save.friends.findIndex(
+    (f) => f.playerId === friend.playerId || f.friendCode === friend.friendCode
+  );
+  const nextFriends = [...save.friends];
+  if (existingIdx >= 0) {
+    nextFriends[existingIdx] = { ...nextFriends[existingIdx], ...friend };
+  } else {
+    nextFriends.push(friend);
+  }
+  return { ...save, friends: nextFriends };
+}
+
+export function removeFriendFromSave(
+  save: PlayerSaveData,
+  friendPlayerId: string
+): PlayerSaveData {
+  return {
+    ...save,
+    friends: save.friends.filter((f) => f.playerId !== friendPlayerId),
+  };
+}
+
+export function getGiftCatalogItem(
+  category: GiftCategory,
+  itemId: string
+): { itemName: string; cost: number } | null {
+  if (category === 'armor') {
+    const armor = ARMOR_DEFINITIONS[itemId as ArmorId];
+    if (!armor || armor.cost <= 0) return null;
+    return { itemName: armor.name, cost: armor.cost };
+  }
+  if (category === 'head') {
+    const item = HEAD_ACCESSORIES.find((a) => a.id === itemId);
+    if (!item || item.cost <= 0) return null;
+    return { itemName: item.name, cost: item.cost };
+  }
+  if (category === 'back') {
+    const item = BACK_ACCESSORIES.find((a) => a.id === itemId);
+    if (!item || item.cost <= 0) return null;
+    return { itemName: item.name, cost: item.cost };
+  }
+  if (category === 'aura') {
+    const item = AURA_ACCESSORIES.find((a) => a.id === itemId);
+    if (!item || item.cost <= 0) return null;
+    return { itemName: item.name, cost: item.cost };
+  }
+  if (category === 'chassis_color') {
+    const norm = itemId.toUpperCase();
+    const preset = CHASSIS_COLOR_PRESETS.find((c) => c.hex.toUpperCase() === norm);
+    if (!preset || preset.cost <= 0) return null;
+    return { itemName: `Chassis: ${preset.name}`, cost: preset.cost };
+  }
+  if (category === 'accent_color') {
+    const norm = itemId.toUpperCase();
+    const preset = ACCENT_COLOR_PRESETS.find((c) => c.hex.toUpperCase() === norm);
+    if (!preset || preset.cost <= 0) return null;
+    return { itemName: `Energy Core: ${preset.name}`, cost: preset.cost };
+  }
+  return null;
+}
+
+export function deductCredsForGift(
+  save: PlayerSaveData,
+  cost: number
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  if (cost <= 0) {
+    return { ok: false, nextSave: save, reason: 'Invalid gift item' };
+  }
+  if (save.safeCreds < cost) {
+    return { ok: false, nextSave: save, reason: `Need ${cost} Safe Creds` };
+  }
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - cost,
+    },
+  };
+}
+
+export function applyReceivedGift(
+  save: PlayerSaveData,
+  gift: GiftPayload
+): PlayerSaveData {
+  if (gift.category === 'armor') {
+    const armorId = gift.itemId as ArmorId;
+    if (!(armorId in ARMOR_DEFINITIONS)) return save;
+    if (save.unlockedArmors.includes(armorId)) return save;
+    return {
+      ...save,
+      unlockedArmors: [...save.unlockedArmors, armorId],
+    };
+  }
+  if (gift.category === 'head' || gift.category === 'back' || gift.category === 'aura') {
+    const key = `${gift.category}:${gift.itemId}`;
+    if (save.unlockedAccessories.includes(key)) return save;
+    return {
+      ...save,
+      unlockedAccessories: [...save.unlockedAccessories, key],
+    };
+  }
+  if (gift.category === 'chassis_color') {
+    const key = `chassis:${gift.itemId.toUpperCase()}`;
+    if (save.unlockedColors.some((c) => c.toUpperCase() === key)) return save;
+    return {
+      ...save,
+      unlockedColors: [...save.unlockedColors, key],
+    };
+  }
+  if (gift.category === 'accent_color') {
+    const key = `accent:${gift.itemId.toUpperCase()}`;
+    if (save.unlockedColors.some((c) => c.toUpperCase() === key)) return save;
+    return {
+      ...save,
+      unlockedColors: [...save.unlockedColors, key],
+    };
+  }
+  return save;
+}
+
+export function pickRandomArenaId(excludeStratumId?: number): number {
+  const candidates = STRATA.map((s) => s.id).filter((id) => id !== excludeStratumId);
+  const pool = candidates.length > 0 ? candidates : STRATA.map((s) => s.id);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export function toggleSavedArena(
+  save: PlayerSaveData,
+  stratumId: number
+): PlayerSaveData {
+  const normalized = clamp(Math.round(stratumId), 1, STRATA.length);
+  const exists = save.savedArenas.includes(normalized);
+  return {
+    ...save,
+    savedArenas: exists
+      ? save.savedArenas.filter((id) => id !== normalized)
+      : [...save.savedArenas, normalized],
+  };
+}
+
+export function pickDisguisedOnlineOpponent(
+  stratumId: number,
+  excludeHandles: string[] = []
+): RivalFighter {
+  const excluded = new Set(excludeHandles.map((h) => h.replace(/^@/, '').toUpperCase()));
+  const pool = DISGUISED_ONLINE_HANDLES.filter((h) => !excluded.has(h.toUpperCase()));
+  const chosenPool = pool.length > 0 ? pool : DISGUISED_ONLINE_HANDLES;
+  const baseHandle = chosenPool[Math.floor(Math.random() * chosenPool.length)];
+  const suffix = Math.random() < 0.35 ? `_${Math.floor(10 + Math.random() * 89)}` : '';
+  const rawHandle = `${baseHandle}${suffix}`;
+
+  const rigIds = Object.keys(RIG_DEFINITIONS) as RigId[];
+  const rigId = rigIds[Math.floor(Math.random() * rigIds.length)];
+  const chassis =
+    CHASSIS_COLOR_PRESETS[Math.floor(Math.random() * CHASSIS_COLOR_PRESETS.length)];
+  const accent =
+    ACCENT_COLOR_PRESETS[Math.floor(Math.random() * ACCENT_COLOR_PRESETS.length)];
+  const head = HEAD_ACCESSORIES[Math.floor(Math.random() * HEAD_ACCESSORIES.length)];
+  const back = BACK_ACCESSORIES[Math.floor(Math.random() * BACK_ACCESSORIES.length)];
+  const aura =
+    Math.random() < 0.55
+      ? AURA_ACCESSORIES[Math.floor(Math.random() * AURA_ACCESSORIES.length)]
+      : AURA_ACCESSORIES[0];
+
+  const armorPool: ArmorId[] =
+    stratumId >= 4
+      ? ['none', 'scrap_vest', 'ceramic_brigade', 'titanium_aegis']
+      : ['none', 'scrap_vest', 'ceramic_brigade'];
+  const armorId = armorPool[Math.floor(Math.random() * armorPool.length)];
+  const title =
+    DISGUISED_ONLINE_TITLES[Math.floor(Math.random() * DISGUISED_ONLINE_TITLES.length)];
+
+  const scale = 0.72 + (clamp(stratumId, 1, 7) - 1) * 0.055;
+  const oppCode = `IRON-${generateRandomCode(4)}`;
+  const oppPlayerId = `plr_opp_${Date.now().toString(36)}_${generateRandomCode(5).toLowerCase()}`;
+
+  return {
+    id: `online-match-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    playerId: oppPlayerId,
+    friendCode: oppCode,
+    handle: `@${rawHandle}`,
+    title,
+    stratumId: clamp(stratumId, 1, 7),
+    rankPosition: Math.max(120, Math.round(24000 - stratumId * 2800 + (Math.random() - 0.5) * 1800)),
+    rigId,
+    tuning: {
+      centerOfGravity: Math.round(30 + Math.random() * 45),
+      limbMass: Math.round(30 + Math.random() * 45),
+      dashImpulse: Math.round(35 + Math.random() * 45),
+    },
+    heuristic: {
+      aggression: clamp((0.55 + Math.random() * 0.3) * scale, 0.35, 0.9),
+      jumpRate: clamp(0.25 + Math.random() * 0.45, 0.15, 0.75),
+      kickRatio: clamp(0.3 + Math.random() * 0.4, 0.2, 0.75),
+      parryReflex: clamp((0.25 + Math.random() * 0.35) * scale, 0.12, 0.75),
+      dashFrequency: clamp(0.35 + Math.random() * 0.4, 0.2, 0.8),
+      matchesSampled: 18,
+    },
+    cyberLimbTier: (Math.min(3, Math.floor(stratumId / 2)) as 0 | 1 | 2 | 3),
+    scarsCount: Math.floor(Math.random() * 6),
+    trophyHeld: null,
+    accentColor: accent.hex,
+    appearance: {
+      chassisColor: chassis.hex,
+      accentColor: accent.hex,
+      headgear: head.id,
+      backGear: back.id,
+      aura: aura.id,
+    },
+    armorId,
+    isOnlineHuman: false,
+    isDisguisedOnlineBot: true,
+  };
 }

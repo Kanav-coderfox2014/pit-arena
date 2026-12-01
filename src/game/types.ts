@@ -26,6 +26,25 @@ export type BackAccessoryId =
 
 export type AuraId = 'none' | 'ember_sparks' | 'arc_static' | 'void_ring';
 
+export type ArmorId =
+  | 'none'
+  | 'scrap_vest'
+  | 'ceramic_brigade'
+  | 'titanium_aegis'
+  | 'obsidian_carapace'
+  | 'sovereign_gold';
+
+export interface ArmorDefinition {
+  id: ArmorId;
+  name: string;
+  material: string;
+  bonusHp: number;
+  cost: number;
+  primaryHex: string;
+  trimHex: string;
+  description: string;
+}
+
 export interface FighterAppearance {
   chassisColor: string;
   accentColor: string;
@@ -152,8 +171,13 @@ export interface RivalFighter {
   trophyHeld: string | null;
   accentColor: string;
   appearance?: FighterAppearance;
+  armorId?: ArmorId;
+  friendCode?: string;
+  playerId?: string;
   isBoss?: boolean;
   isFriendChallenge?: boolean;
+  isOnlineHuman?: boolean;
+  isDisguisedOnlineBot?: boolean;
 }
 
 export interface RivalryEvent {
@@ -166,7 +190,146 @@ export interface RivalryEvent {
   resolved: boolean;
 }
 
+export interface FriendEntry {
+  playerId: string;
+  friendCode: string;
+  handle: string;
+  rigId: RigId;
+  armorId: ArmorId;
+  spireRank: number;
+  addedAt: number;
+}
+
+export interface OnlinePlayerSummary {
+  playerId: string;
+  friendCode: string;
+  handle: string;
+  rigId: RigId;
+  armorId: ArmorId;
+  stratumId: number;
+  spireRank: number;
+  status: 'online' | 'queue' | 'in_match';
+  appearance: FighterAppearance;
+}
+
+export type GiftCategory =
+  | 'armor'
+  | 'head'
+  | 'back'
+  | 'aura'
+  | 'chassis_color'
+  | 'accent_color';
+
+export interface GiftPayload {
+  id: string;
+  fromPlayerId: string;
+  fromHandle: string;
+  fromFriendCode: string;
+  toPlayerId: string;
+  category: GiftCategory;
+  itemId: string;
+  itemName: string;
+  cost: number;
+  createdAt: number;
+}
+
+export interface IncomingDuelInvite {
+  inviteId: string;
+  fromPlayerId: string;
+  fromHandle: string;
+  fromFriendCode: string;
+  fromRigId: RigId;
+  fromStratumId: number;
+  fromRank: number;
+  stratumId?: number;
+  stratumName?: string;
+  createdAt: number;
+}
+
+export interface OnlineCombatInput {
+  left: boolean;
+  right: boolean;
+  jumpHeld: boolean;
+  jumpPressed: boolean;
+  dropPressed: boolean;
+  strikePressed: boolean;
+  kickPressed: boolean;
+  dashPressed: boolean;
+  parryPressed: boolean;
+}
+
+export interface OnlineFighterSnapshot {
+  playerId: string;
+  friendCode?: string;
+  handle: string;
+  title: string;
+  rigId: RigId;
+  armorId: ArmorId;
+  armorBroken: boolean;
+  appearance: FighterAppearance;
+  cyberTier: 0 | 1 | 2 | 3;
+  scarsCount: number;
+  spireRank: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  grounded: boolean;
+  action: 'idle' | 'strike' | 'kick' | 'dash' | 'parry' | 'stunned' | 'ko';
+  actionProgress: number;
+  hitFlash: boolean;
+  scaleX: number;
+  scaleY: number;
+  walkCycle: number;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  parryReady: boolean;
+  comboHits: number;
+  damageDealt: number;
+  parriesLanded: number;
+}
+
+export interface OnlineMatchEvent {
+  seq: number;
+  kind:
+    | 'hit'
+    | 'heavy_hit'
+    | 'parry'
+    | 'armor_break'
+    | 'heal'
+    | 'portal'
+    | 'jump'
+    | 'dash'
+    | 'whoosh'
+    | 'ko'
+    | 'steam'
+    | 'shock'
+    | 'laser'
+    | 'countdown'
+    | 'go';
+  x: number;
+  y: number;
+  color?: string;
+  text?: string;
+  targetPlayerId?: string;
+  isPlayerActor?: boolean;
+}
+
+export interface OnlineMatchSnapshot {
+  matchId: string;
+  stratumId: number;
+  timeRemaining: number;
+  banner: string | null;
+  heals: { x: number; y: number; amount: number; life: number; maxLife: number }[];
+  fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
+  events: OnlineMatchEvent[];
+}
+
 export interface PlayerSaveData {
+  playerId: string;
+  friendCode: string;
   handle: string;
   safeCreds: number;
   pocketCreds: number;
@@ -181,25 +344,38 @@ export interface PlayerSaveData {
   totalLosses: number;
   rigId: RigId;
   unlockedRigs: RigId[];
+  armorId: ArmorId;
+  unlockedArmors: ArmorId[];
   tuning: PhysicsTuning;
   appearance: FighterAppearance;
   unlockedAccessories: string[];
   unlockedColors: string[];
+  savedArenas: number[];
+  friends: FriendEntry[];
   lineage: LimbLineage;
   unlockedTrophies: string[];
   heuristic: HeuristicProfile;
   pendingRivalry: RivalryEvent | null;
   soundMuted: boolean;
+  soundVolume: number;
 }
 
 export interface MatchResultSnapshot {
   won: boolean;
+  winnerHandle: string;
   isBossMatch: boolean;
   isRivalryMatch: boolean;
   isFriendChallenge: boolean;
+  isOnlineMatch?: boolean;
   opponentHandle: string;
   opponentTitle: string;
   opponentRig: RigId;
+  opponentArmorId?: ArmorId;
+  opponentAppearance?: FighterAppearance;
+  opponentCyberTier?: 0 | 1 | 2 | 3;
+  opponentScarsCount?: number;
+  opponentFriendCode?: string;
+  opponentPlayerId?: string;
   stratumId: number;
   durationSec: number;
   playerHpRemaining: number;
@@ -230,6 +406,9 @@ export interface ChallengeDNA {
   sc: number; // scarsCount
   tr: string | null; // trophy
   ap?: [string, string, HeadAccessoryId, BackAccessoryId, AuraId]; // custom appearance
+  ar?: ArmorId; // armorId
+  fc?: string; // friendCode
+  pid?: string; // playerId
 }
 
 export interface HudLiveState {
@@ -237,6 +416,7 @@ export interface HudLiveState {
   playerMaxHp: number;
   playerStamina: number;
   playerParryReady: boolean;
+  playerArmorBroken: boolean;
   opponentHp: number;
   opponentMaxHp: number;
   opponentStamina: number;
@@ -248,6 +428,7 @@ export interface HudLiveState {
   crowdBackingChallengerPct: number;
   comboCount: number;
   combatBanner: string | null;
+  arenaName: string;
   isReplayMode: boolean;
   replayProgress: number;
 }
