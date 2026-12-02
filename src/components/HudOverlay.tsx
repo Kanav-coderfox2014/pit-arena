@@ -15,6 +15,7 @@ interface HudOverlayProps {
   onPause: () => void;
   onRestart: () => void;
   onOpenFriends: () => void;
+  onTriggerCloak?: () => void;
   onExitReplay?: () => void;
 }
 
@@ -29,6 +30,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onPause,
   onRestart,
   onOpenFriends,
+  onTriggerCloak,
   onExitReplay,
 }) => {
   // Delayed trailing damage ghost bar
@@ -140,17 +142,46 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 </span>
               )}
             </div>
-            <span
-              className={
-                hud.playerParryReady ? 'text-sky-400 font-bold' : 'text-slate-500'
-              }
-            >
-              {hud.playerParryReady
-                ? touchControlsActive
-                  ? 'PARRY READY'
-                  : 'PARRY READY [SPACE]'
-                : 'RECOVERING'}
-            </span>
+            <div className="flex items-center gap-2">
+              {hud.playerHasCloak && (
+                <button
+                  type="button"
+                  data-testid="hud-cloak-btn"
+                  tabIndex={-1}
+                  disabled={hud.playerCloakUsed && hud.playerCloakRemaining <= 0}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onTriggerCloak?.();
+                  }}
+                  className={`pointer-events-auto px-1.5 py-0.5 rounded-xs border text-[10px] font-mono-tabular font-bold transition-colors ${
+                    hud.playerCloakRemaining > 0
+                      ? 'bg-emerald-500 text-[#0B0D11] border-emerald-300'
+                      : hud.playerCloakUsed
+                      ? 'bg-[#090B10] text-slate-500 border-white/10 cursor-not-allowed'
+                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border-emerald-400/60 cursor-pointer'
+                  }`}
+                >
+                  {hud.playerCloakRemaining > 0
+                    ? `CLOAK ${hud.playerCloakRemaining.toFixed(1)}s`
+                    : hud.playerCloakUsed
+                    ? 'CLOAK SPENT'
+                    : touchControlsActive
+                    ? 'CLOAK READY'
+                    : 'CLOAK [E] READY'}
+                </button>
+              )}
+              <span
+                className={
+                  hud.playerParryReady ? 'text-sky-400 font-bold' : 'text-slate-500'
+                }
+              >
+                {hud.playerParryReady
+                  ? touchControlsActive
+                    ? 'PARRY READY'
+                    : 'PARRY READY [SPACE]'
+                  : 'RECOVERING'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -328,6 +359,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         ) : !touchControlsActive ? (
           <div className="hidden sm:block">
             A/D Move · W Jump · S Drop · J Strike · K Kick · L Dash · Space Parry
+            {hud.playerHasCloak ? ' · E Cloak' : ''}
           </div>
         ) : null}
       </div>

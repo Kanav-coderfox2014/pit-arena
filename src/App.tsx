@@ -11,8 +11,10 @@ import { TouchControls } from './components/TouchControls';
 import { arenaAudio } from './game/audio';
 import {
   BOSS_CONTRACT_REQUIRED_WINS,
+  DEFAULT_APPEARANCE,
   DEFAULT_SAVE_DATA,
   MATCHMAKING_WAIT_SECONDS,
+  RIG_DEFINITIONS,
 } from './game/constants';
 import { ArenaEngine } from './game/engine';
 import {
@@ -24,6 +26,7 @@ import {
   deductCredsForGift,
   ensurePlayerIdentity,
   equipGiftedItem,
+  getStratum,
   isSelfChallengeGhost,
   pickDisguisedOnlineOpponent,
   pickRandomArenaId,
@@ -35,14 +38,17 @@ import {
   unlockOrEquipAccessory,
   unlockOrEquipArmor,
   unlockOrEquipColor,
+  unlockOrEquipEmeraldItem,
   unlockOrEquipRig,
+  unlockOrToggleInvisibilityCloak,
   upsertFriend,
-  getStratum,
+  type EmeraldItemCategory,
 } from './game/rules';
 import type {
   ArmorId,
   AuraId,
   BackAccessoryId,
+  FriendEntry,
   GamePhase,
   GiftCartItem,
   GiftPayload,
@@ -111,6 +117,10 @@ function loadSaveData(): PlayerSaveData {
         ...DEFAULT_SAVE_DATA.appearance,
         ...(parsed.appearance ?? {}),
       },
+      emeralds:
+        typeof parsed.emeralds === 'number'
+          ? Math.max(0, Math.round(parsed.emeralds))
+          : DEFAULT_SAVE_DATA.emeralds,
       armorId: parsed.armorId ?? DEFAULT_SAVE_DATA.armorId,
       unlockedArmors: Array.isArray(parsed.unlockedArmors)
         ? parsed.unlockedArmors
@@ -118,6 +128,11 @@ function loadSaveData(): PlayerSaveData {
       unlockedAccessories: Array.isArray(parsed.unlockedAccessories)
         ? parsed.unlockedAccessories
         : DEFAULT_SAVE_DATA.unlockedAccessories,
+      unlockedEmeraldItems: Array.isArray(parsed.unlockedEmeraldItems)
+        ? parsed.unlockedEmeraldItems
+        : DEFAULT_SAVE_DATA.unlockedEmeraldItems,
+      hasInvisibilityCloak: Boolean(parsed.hasInvisibilityCloak),
+      cloakEquipped: Boolean(parsed.cloakEquipped),
       unlockedColors: Array.isArray(parsed.unlockedColors)
         ? parsed.unlockedColors
         : DEFAULT_SAVE_DATA.unlockedColors,
@@ -146,6 +161,9 @@ const INITIAL_HUD: HudLiveState = {
   playerStamina: 100,
   playerParryReady: true,
   playerArmorBroken: false,
+  playerHasCloak: false,
+  playerCloakUsed: false,
+  playerCloakRemaining: 0,
   opponentHp: 100,
   opponentMaxHp: 100,
   opponentStamina: 100,
@@ -174,7 +192,7 @@ export default function App() {
   const [showSpire, setShowSpire] = useState(false);
   const [showArmory, setShowArmory] = useState(false);
   const [armoryPreset, setArmoryPreset] = useState<{
-    tab: 'chassis' | 'armor' | 'appearance';
+    tab: 'chassis' | 'armor' | 'appearance' | 'emeralds';
     giftRecipientId?: string;
   }>({ tab: 'chassis' });
   const [showSocial, setShowSocial] = useState(false);
@@ -483,6 +501,7 @@ export default function App() {
           koMethod: summary.koMethod,
           pocketBefore: currSave.pocketCreds,
           rewardEarned: outcome.rewardEarned,
+          emeraldsEarned: outcome.emeraldsEarned,
           pocketAfter: outcome.nextSave.pocketCreds,
           streakAfter: outcome.nextSave.currentStreak,
           bossContractProgress: outcome.nextSave.bossContractWins,
@@ -552,6 +571,41 @@ export default function App() {
       },
       onPresenceList: (players) => {
         setOnlinePlayers(players);
+        if (players.length > 0) {
+          setSave((prev) => {
+            if (prev.friends.length === 0) return prev;
+            let changed = false;
+            const nextFriends = prev.friends.map((f) => {
+              const live =
+                players.find((p) => p.playerId === f.playerId) ??
+                players.find(
+                  (p) =>
+                    f.friendCode &&
+                    p.friendCode.toUpperCase() === f.friendCode.toUpperCase()
+                );
+              if (
+                live &&
+                (live.playerId !== f.playerId ||
+                  live.handle !== f.handle ||
+                  live.rigId !== f.rigId ||
+                  live.armorId !== f.armorId ||
+                  live.spireRank !== f.spireRank)
+              ) {
+                changed = true;
+                return {
+                  ...f,
+                  playerId: live.playerId,
+                  handle: live.handle,
+                  rigId: live.rigId,
+                  armorId: live.armorId,
+                  spireRank: live.spireRank,
+                };
+              }
+              return f;
+            });
+            return changed ? { ...prev, friends: nextFriends } : prev;
+          });
+        }
       },
       onFriendsUpdated: (friends) => {
         setSave((prev) => {
@@ -863,13 +917,64 @@ export default function App() {
   }, []);
 
   const handleChallengeFriend = useCallback(
-    (playerId: string, handle: string, stratumId?: number) => {
+    (
+      target: { playerId: string; friendCode?: string; handle: string },
+      stratumId?: number
+    ) => {
       if (!onlineClientRef.current) return;
       const arenaLabel = stratumId ? getStratum(stratumId).name : 'Random Arena';
-      setSocialStatusMsg(`Sending 1v1 Me invite (${arenaLabel}) to ${handle}...`);
-      onlineClientRef.current.sendDuelInvite(playerId, stratumId);
+      setSocialStatusMsg(`Sending 1v1 Me invite (${arenaLabel}) to ${target.handle}...`);
+      onlineClientRef.current.sendDuelInvite(target, stratumId);
     },
     []
+  );
+
+  const handleFightOfflineFriendGhost = useCallback(
+    (friend: FriendEntry, stratumId?: number) => {
+      const chosenStratum = stratumId ?? pickRandomArenaId();
+      const rigDef = RIG_DEFINITIONS[friend.rigId] ?? RIG_DEFINITIONS.striker;
+      const cleanHandle = friend.handle.startsWith('@')
+        ? friend.handle
+        : `@${friend.handle}`;
+      const ghost: RivalFighter = {
+        id: `friend-ghost-${friend.playerId}`,
+        playerId: friend.playerId,
+        friendCode: friend.friendCode,
+        handle: cleanHandle,
+        title: `${rigDef.name} (Friend Ghost)`,
+        stratumId: chosenStratum,
+        rankPosition: friend.spireRank,
+        rigId: friend.rigId,
+        armorId: friend.armorId,
+        tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
+        heuristic: {
+          aggression: 0.68,
+          jumpRate: 0.45,
+          kickRatio: 0.45,
+          parryReflex: 0.42,
+          dashFrequency: 0.52,
+          matchesSampled: 10,
+        },
+        cyberLimbTier: 1,
+        scarsCount: 2,
+        trophyHeld: null,
+        accentColor: rigDef.accentHex,
+        appearance: {
+          ...DEFAULT_APPEARANCE,
+          accentColor: rigDef.accentHex,
+        },
+        isFriendChallenge: true,
+      };
+      const nextSave =
+        saveRef.current.currentStratum !== chosenStratum
+          ? { ...saveRef.current, currentStratum: chosenStratum }
+          : saveRef.current;
+      if (nextSave !== saveRef.current) {
+        setSave(nextSave);
+      }
+      startFightWithOpponent(nextSave, ghost);
+    },
+    [startFightWithOpponent]
   );
 
   const handleRespondInvite = useCallback((inviteId: string, accepted: boolean) => {
@@ -927,7 +1032,18 @@ export default function App() {
 
   const onlineFriendsCount = useMemo(() => {
     const onlineIds = new Set(onlinePlayers.map((p) => p.playerId));
-    return save.friends.filter((f) => onlineIds.has(f.playerId)).length;
+    const onlineCodes = new Set(
+      onlinePlayers.map((p) => p.friendCode.toUpperCase()).filter(Boolean)
+    );
+    const onlineHandles = new Set(
+      onlinePlayers.map((p) => p.handle.replace(/^@/, '').toUpperCase()).filter(Boolean)
+    );
+    return save.friends.filter(
+      (f) =>
+        onlineIds.has(f.playerId) ||
+        onlineCodes.has(f.friendCode.toUpperCase()) ||
+        onlineHandles.has(f.handle.replace(/^@/, '').toUpperCase())
+    ).length;
   }, [onlinePlayers, save.friends]);
 
   const mainStageClass = rotateToLandscape
@@ -952,7 +1068,7 @@ export default function App() {
       )}
 
       {/* Floating Incoming 1v1 Challenge Notification (when Social modal is closed) */}
-      {incomingInvites.length > 0 && !showSocial && phase !== 'playing' && (
+      {incomingInvites.length > 0 && !showSocial && (!activeOnlineMatchRef.current || phase !== 'playing') && (
         <div className="fixed bottom-6 right-6 z-40 w-full max-w-sm bg-[#131720] border border-amber-500/60 rounded-md p-4 shadow-2xl space-y-2.5">
           <div className="text-[11px] font-mono-tabular text-amber-400 font-bold">
             1V1 ME CHALLENGE RECEIVED
@@ -1037,6 +1153,9 @@ export default function App() {
             setSocialInitialTab('friends');
             setShowSocial(true);
           }}
+          onTriggerCloak={() => {
+            engineRef.current?.triggerVirtualAction('cloak');
+          }}
           onExitReplay={handleExitReplay}
         />
       )}
@@ -1050,6 +1169,9 @@ export default function App() {
         !showSocial && (
           <TouchControls
             parryReady={hud.playerParryReady}
+            hasCloak={hud.playerHasCloak}
+            cloakUsed={hud.playerCloakUsed}
+            cloakRemaining={hud.playerCloakRemaining}
             onHoldChange={(ctrl, active) => {
               engineRef.current?.setVirtualHold(ctrl, active);
             }}
@@ -1167,6 +1289,7 @@ export default function App() {
           onAddFriend={handleAddFriend}
           onRemoveFriend={handleRemoveFriend}
           onChallengeFriend={handleChallengeFriend}
+          onFightOfflineFriendGhost={handleFightOfflineFriendGhost}
           onRespondInvite={handleRespondInvite}
           onOpenArmoryForGift={(friendPlayerId) => {
             setShowSocial(false);
@@ -1232,6 +1355,25 @@ export default function App() {
             if (res.ok) {
               setSave(res.nextSave);
               engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
+            }
+          }}
+          onSelectOrUnlockEmeraldItem={(
+            category: EmeraldItemCategory,
+            id: string
+          ) => {
+            const res = unlockOrEquipEmeraldItem(saveRef.current, category, id);
+            if (res.ok) {
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
+            }
+          }}
+          onUnlockOrToggleCloak={() => {
+            const res = unlockOrToggleInvisibilityCloak(saveRef.current);
+            if (res.ok) {
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerCloak(
+                Boolean(res.nextSave.hasInvisibilityCloak && res.nextSave.cloakEquipped)
+              );
             }
           }}
           onGiftBundle={handleGiftBundle}

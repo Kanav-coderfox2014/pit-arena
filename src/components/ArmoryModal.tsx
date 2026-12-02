@@ -2,18 +2,29 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ACCENT_COLOR_PRESETS,
   ARMOR_DEFINITIONS,
+  ARMOR_SKIN_OPTIONS,
   AURA_ACCESSORIES,
   BACK_ACCESSORIES,
   CHASSIS_COLOR_PRESETS,
   CUSTOM_CHROMA_COST,
+  EMERALD_BACK_ACCESSORIES,
+  FACE_ACCESSORIES,
+  HAIR_ACCESSORIES,
   HEAD_ACCESSORIES,
+  INVISIBILITY_CLOAK_COST,
+  PET_ACCESSORIES,
   RIG_DEFINITIONS,
+  WEAPON_FX_ACCESSORIES,
 } from '../game/constants';
 import {
   drawArticulatedFighter,
   type FighterActionKind,
 } from '../game/fighterRenderer';
-import { computeDerivedRigStats, encodeChallengeDNA } from '../game/rules';
+import {
+  computeDerivedRigStats,
+  encodeChallengeDNA,
+  type EmeraldItemCategory,
+} from '../game/rules';
 import type {
   ArmorId,
   AuraId,
@@ -29,7 +40,7 @@ import { copyTextReliable } from '../utils/clipboard';
 
 interface ArmoryModalProps {
   save: PlayerSaveData;
-  initialTab?: 'chassis' | 'armor' | 'appearance';
+  initialTab?: 'chassis' | 'armor' | 'appearance' | 'emeralds';
   initialGiftRecipientId?: string;
   onClose: () => void;
   onSelectOrUnlockRig: (rigId: RigId) => void;
@@ -43,6 +54,8 @@ interface ArmoryModalProps {
     category: 'head' | 'back' | 'aura',
     id: HeadAccessoryId | BackAccessoryId | AuraId
   ) => void;
+  onSelectOrUnlockEmeraldItem: (category: EmeraldItemCategory, id: string) => void;
+  onUnlockOrToggleCloak: () => void;
   onGiftBundle: (
     toPlayerId: string,
     items: GiftCartItem[]
@@ -89,10 +102,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onSelectOrUnlockColor,
   onUnlockCustomChroma,
   onSelectOrUnlockAccessory,
+  onSelectOrUnlockEmeraldItem,
+  onUnlockOrToggleCloak,
   onGiftBundle,
   onOpenFriends,
 }) => {
-  const [activeTab, setActiveTab] = useState<'chassis' | 'armor' | 'appearance'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'chassis' | 'armor' | 'appearance' | 'emeralds'>(initialTab);
   const [previewPose, setPreviewPose] = useState<FighterActionKind>('idle');
   const [previewArmorBroken, setPreviewArmorBroken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -152,7 +167,13 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   const equippedArmor = ARMOR_DEFINITIONS[save.armorId] ?? ARMOR_DEFINITIONS.none;
 
   useEffect(() => {
-    if (activeTab !== 'appearance' && activeTab !== 'armor') return;
+    if (
+      activeTab !== 'appearance' &&
+      activeTab !== 'armor' &&
+      activeTab !== 'emeralds'
+    ) {
+      return;
+    }
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -199,6 +220,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         headgear: save.appearance.headgear,
         backGear: save.appearance.backGear,
         aura: save.appearance.aura,
+        armorSkin: save.appearance.armorSkin ?? 'none',
+        hairStyle: save.appearance.hairStyle ?? 'none',
+        faceGear: save.appearance.faceGear ?? 'none',
+        pet: save.appearance.pet ?? 'none',
+        weaponFx: save.appearance.weaponFx ?? 'none',
         armorId: save.armorId,
         armorBroken: previewArmorBroken,
         cyberTier: save.lineage.cyberLimbTier,
@@ -351,11 +377,19 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div>
-            <div className="text-xs font-mono-tabular text-slate-400">
-              Horizontal Progression · Safe Locker: {save.safeCreds} Creds · Cyber Tier {save.lineage.cyberLimbTier}
+            <div className="text-xs font-mono-tabular text-slate-400 flex flex-wrap items-center gap-2">
+              <span>Horizontal Progression</span>
+              <span aria-hidden="true">·</span>
+              <span>Safe Locker: {save.safeCreds} Creds</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-emerald-400 font-bold">
+                Emeralds: {save.emeralds} ◈
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Cyber Tier {save.lineage.cyberLimbTier}</span>
             </div>
             <h2 className="font-display font-extrabold text-3xl tracking-wide text-slate-100">
-              RIG WORKSHOP & CUSTOMIZER
+              RIG WORKSHOP &amp; CUSTOMIZER
             </h2>
           </div>
 
@@ -411,7 +445,19 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 : 'bg-[#161B25] border-white/10 text-slate-300 hover:border-white/25'
             }`}
           >
-            Appearance & Gear
+            Appearance &amp; Gear
+          </button>
+          <button
+            type="button"
+            data-testid="tab-emerald-vault"
+            onClick={() => setActiveTab('emeralds')}
+            className={`px-4 py-1.5 text-xs font-semibold rounded border cursor-pointer whitespace-nowrap ${
+              activeTab === 'emeralds'
+                ? 'bg-emerald-500 border-emerald-300 text-[#0B0D11]'
+                : 'bg-[#161B25] border-emerald-500/35 text-emerald-300 hover:border-emerald-400/60'
+            }`}
+          >
+            Emerald Vault ({save.emeralds} ◈)
           </button>
         </div>
 
@@ -878,6 +924,244 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        ) : activeTab === 'emeralds' ? (
+          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
+            {/* Left Column: Live Emerald Preview & Invisibility Cloak */}
+            <div className="space-y-4 lg:sticky lg:top-0 self-start">
+              <div className="bg-[#0B0D11] border border-emerald-500/35 rounded p-3 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-emerald-300">Emerald Vault Preview</span>
+                  <span
+                    data-testid="emerald-balance"
+                    className="font-mono-tabular font-bold text-emerald-400"
+                  >
+                    {save.emeralds} Emeralds ◈
+                  </span>
+                </div>
+                <canvas
+                  ref={previewCanvasRef}
+                  data-testid="fighter-preview-canvas"
+                  className="w-full h-[190px] rounded border border-white/10 block"
+                />
+                <div className="grid grid-cols-4 gap-1.5">
+                  {PREVIEW_POSES.map((pose) => (
+                    <button
+                      key={pose.id}
+                      type="button"
+                      onClick={() => setPreviewPose(pose.id)}
+                      className={`py-1 text-[11px] font-mono-tabular rounded border cursor-pointer ${
+                        previewPose === pose.id
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                          : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      {pose.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Earn <strong className="text-emerald-300">Emeralds (◈)</strong> by defeating Spire Stratum Bosses. Higher strata drop larger Emerald bounties!
+                </p>
+              </div>
+
+              {/* Signature Relic: Invisibility Cloak */}
+              <div
+                data-testid="invisibility-cloak-card"
+                className={`rounded border p-4 space-y-2.5 ${
+                  save.hasInvisibilityCloak && save.cloakEquipped
+                    ? 'bg-emerald-950/35 border-emerald-400'
+                    : 'bg-[#0B0D11] border-emerald-500/35'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-emerald-400 font-bold">
+                      Apex Tactical Relic
+                    </div>
+                    <h3 className="font-display font-extrabold text-2xl text-slate-100 leading-tight">
+                      INVISIBILITY CLOAK
+                    </h3>
+                  </div>
+                  <span className="text-xs font-mono-tabular font-bold text-emerald-300 whitespace-nowrap">
+                    {save.hasInvisibilityCloak
+                      ? save.cloakEquipped
+                        ? 'EQUIPPED'
+                        : 'OWNED'
+                      : `${INVISIBILITY_CLOAK_COST} ◈`}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Activate once per match (<strong className="text-emerald-300">Press [E]</strong> or tap <strong className="text-emerald-300">CLOAK</strong>) for <strong className="text-slate-100">5 seconds of true stealth</strong>. Opponents and AI bots cannot see your position anywhere in the arena.
+                </p>
+                <button
+                  type="button"
+                  data-testid="cloak-action-btn"
+                  disabled={!save.hasInvisibilityCloak && save.emeralds < INVISIBILITY_CLOAK_COST}
+                  onClick={onUnlockOrToggleCloak}
+                  className={`w-full py-2 rounded font-display font-bold text-base tracking-wide cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                    save.hasInvisibilityCloak
+                      ? save.cloakEquipped
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0D11]'
+                        : 'bg-[#161B25] hover:bg-[#1E2533] border border-emerald-400/50 text-emerald-300'
+                      : 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0D11]'
+                  }`}
+                >
+                  {save.hasInvisibilityCloak
+                    ? save.cloakEquipped
+                      ? 'Equipped — Click to Unequip'
+                      : 'Equip Invisibility Cloak'
+                    : save.emeralds >= INVISIBILITY_CLOAK_COST
+                    ? `Unlock Invisibility Cloak (${INVISIBILITY_CLOAK_COST} Emeralds)`
+                    : `Need ${INVISIBILITY_CLOAK_COST} Emeralds (${INVISIBILITY_CLOAK_COST - save.emeralds} More)`}
+                </button>
+              </div>
+            </div>
+
+            {/* Right Column: Emerald Vault Catalogs */}
+            <div className="space-y-5">
+              {/* Spray-Painted Armor Skins */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-emerald-300 font-semibold">
+                  Spray-Painted Armor Skins
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ARMOR_SKIN_OPTIONS.map((skin) => {
+                    const key = `armorSkin:${skin.id}`;
+                    const unlocked =
+                      skin.emeraldCost === 0 ||
+                      save.unlockedEmeraldItems.includes(key);
+                    const active = (save.appearance.armorSkin ?? 'none') === skin.id;
+                    const canAfford = save.emeralds >= skin.emeraldCost;
+                    return (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        disabled={!unlocked && !canAfford}
+                        onClick={() => onSelectOrUnlockEmeraldItem('armorSkin', skin.id)}
+                        className={`text-left p-2.5 rounded border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                          active
+                            ? 'bg-emerald-950/35 border-emerald-400'
+                            : 'bg-[#0B0D11] border-white/10 hover:border-emerald-400/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4 h-4 rounded-xs border border-white/30 shrink-0 flex overflow-hidden">
+                              <span className="w-1/2 h-full" style={{ backgroundColor: skin.swatchHex }} />
+                              <span className="w-1/2 h-full" style={{ backgroundColor: skin.secondaryHex }} />
+                            </span>
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {skin.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono-tabular font-bold shrink-0">
+                            {active ? (
+                              <span className="text-emerald-400">EQUIPPED</span>
+                            ) : unlocked ? (
+                              <span className="text-slate-300">EQUIP</span>
+                            ) : (
+                              <span className={canAfford ? 'text-emerald-400' : 'text-rose-400'}>
+                                {skin.emeraldCost} ◈
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 leading-snug pl-6">
+                          {skin.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(
+                [
+                  {
+                    title: 'Hair & Warrior Manes',
+                    category: 'hair' as EmeraldItemCategory,
+                    items: HAIR_ACCESSORIES,
+                    equipped: save.appearance.hairStyle ?? 'none',
+                  },
+                  {
+                    title: 'Face Masks, Shades & Scouters',
+                    category: 'face' as EmeraldItemCategory,
+                    items: FACE_ACCESSORIES,
+                    equipped: save.appearance.faceGear ?? 'none',
+                  },
+                  {
+                    title: 'Back Rigs, Katanas & Seraph Wings',
+                    category: 'back' as EmeraldItemCategory,
+                    items: EMERALD_BACK_ACCESSORIES,
+                    equipped: save.appearance.backGear,
+                  },
+                  {
+                    title: 'Small Companion Pets',
+                    category: 'pet' as EmeraldItemCategory,
+                    items: PET_ACCESSORIES,
+                    equipped: save.appearance.pet ?? 'none',
+                  },
+                  {
+                    title: 'Gauntlet & Strike FX',
+                    category: 'weaponFx' as EmeraldItemCategory,
+                    items: WEAPON_FX_ACCESSORIES,
+                    equipped: save.appearance.weaponFx ?? 'none',
+                  },
+                ] as const
+              ).map((section) => (
+                <div key={section.category} className="space-y-2">
+                  <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-emerald-300 font-semibold">
+                    {section.title}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {section.items.map((item) => {
+                      const key = `${section.category}:${item.id}`;
+                      const unlocked =
+                        item.emeraldCost === 0 ||
+                        save.unlockedEmeraldItems.includes(key) ||
+                        (section.category === 'back' &&
+                          save.unlockedAccessories.includes(`back:${item.id}`));
+                      const active = section.equipped === item.id;
+                      const canAfford = save.emeralds >= item.emeraldCost;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={!unlocked && !canAfford}
+                          onClick={() => onSelectOrUnlockEmeraldItem(section.category, item.id)}
+                          className={`text-left p-2.5 rounded border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                            active
+                              ? 'bg-emerald-950/35 border-emerald-400'
+                              : 'bg-[#0B0D11] border-white/10 hover:border-emerald-400/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {item.name}
+                            </span>
+                            <span className="text-[11px] font-mono-tabular font-bold shrink-0">
+                              {active ? (
+                                <span className="text-emerald-400">EQUIPPED</span>
+                              ) : unlocked ? (
+                                <span className="text-slate-300">EQUIP</span>
+                              ) : (
+                                <span className={canAfford ? 'text-emerald-400' : 'text-rose-400'}>
+                                  {item.emeraldCost} ◈
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 leading-snug">
+                            {item.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         ) : (

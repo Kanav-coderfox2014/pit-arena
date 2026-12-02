@@ -1,5 +1,6 @@
 import {
   ARMOR_DEFINITIONS,
+  INVISIBILITY_CLOAK_DURATION,
   RIG_DEFINITIONS,
   ROUND_DURATION_SECONDS,
 } from '../src/game/constants.ts';
@@ -28,6 +29,9 @@ interface ServerActor {
   rigId: RigId;
   armorId: ArmorId;
   armorBroken: boolean;
+  cloakEquipped: boolean;
+  cloakUsed: boolean;
+  cloakTimer: number;
   appearance: FighterAppearance;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
@@ -126,7 +130,10 @@ export class MatchRoom {
   private tickCount = 0;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
-  private readonly onBroadcastState: (snap: OnlineMatchSnapshot) => void;
+  private readonly onBroadcastState: (
+    snapP1: OnlineMatchSnapshot,
+    snapP2: OnlineMatchSnapshot
+  ) => void;
   private readonly onMatchEnded: (result: MatchEndPayload) => void;
 
   constructor(params: {
@@ -134,7 +141,10 @@ export class MatchRoom {
     stratumId: number;
     player1: StoredPlayerProfile;
     player2: StoredPlayerProfile;
-    onBroadcastState: (snap: OnlineMatchSnapshot) => void;
+    onBroadcastState: (
+      snapP1: OnlineMatchSnapshot,
+      snapP2: OnlineMatchSnapshot
+    ) => void;
     onMatchEnded: (result: MatchEndPayload) => void;
   }) {
     this.matchId = params.matchId;
@@ -166,6 +176,9 @@ export class MatchRoom {
       rigId: profile.rigId,
       armorId: profile.armorId,
       armorBroken: false,
+      cloakEquipped: Boolean(profile.cloakEquipped),
+      cloakUsed: false,
+      cloakTimer: 0,
       appearance: profile.appearance,
       cyberTier: profile.cyberLimbTier,
       scarsCount: profile.scarsCount,
@@ -215,7 +228,10 @@ export class MatchRoom {
 
   public start(): void {
     if (this.intervalHandle) return;
-    this.onBroadcastState(this.getSnapshot());
+    this.onBroadcastState(
+      this.getSnapshotFor(this.p1.playerId),
+      this.getSnapshotFor(this.p2.playerId)
+    );
     this.intervalHandle = setInterval(() => this.step(1 / 60), 1000 / 60);
   }
 
@@ -258,6 +274,24 @@ export class MatchRoom {
     if (input.kickPressed) actor.kickBufferTimer = 0.14;
     if (input.dashPressed) actor.dashBufferTimer = 0.14;
     if (input.parryPressed) actor.parryBufferTimer = 0.14;
+    if (
+      input.cloakPressed &&
+      actor.cloakEquipped &&
+      !actor.cloakUsed &&
+      actor.cloakTimer <= 0 &&
+      actor.action !== 'ko'
+    ) {
+      actor.cloakUsed = true;
+      actor.cloakTimer = INVISIBILITY_CLOAK_DURATION;
+      this.pushEvent({
+        kind: 'cloak',
+        x: actor.x,
+        y: actor.y - 46,
+        color: '#34D399',
+        text: 'CLOAKED · 5s!',
+        targetPlayerId: actor.playerId,
+      });
+    }
   }
 
   public forfeit(leavingPlayerId: string): void {
@@ -287,6 +321,8 @@ export class MatchRoom {
 
     this.p1.hitFlashTimer = Math.max(0, this.p1.hitFlashTimer - dt);
     this.p2.hitFlashTimer = Math.max(0, this.p2.hitFlashTimer - dt);
+    this.p1.cloakTimer = Math.max(0, this.p1.cloakTimer - dt);
+    this.p2.cloakTimer = Math.max(0, this.p2.cloakTimer - dt);
 
     if (this.countdownTimer > 0) {
       this.countdownTimer = Math.max(0, this.countdownTimer - dt);
@@ -373,9 +409,10 @@ export class MatchRoom {
   }
 
   private flushBroadcast(): void {
-    const snap = this.getSnapshot();
+    const snap1 = this.getSnapshotFor(this.p1.playerId);
+    const snap2 = this.getSnapshotFor(this.p2.playerId);
     this.pendingEvents = [];
-    this.onBroadcastState(snap);
+    this.onBroadcastState(snap1, snap2);
   }
 
   private processActorInput(a: ServerActor, dt: number): void {
@@ -412,7 +449,7 @@ export class MatchRoom {
       a.coyoteTimer = 0;
       a.scaleX = 0.82;
       a.scaleY = 1.2;
-      this.pushEvent({ kind: 'jump', x: a.x, y: a.y });
+      this.pushEvent({ kind: 'jump', x: a.x, y: a.y, targetPlayerId: a.playerId });
     }
 
     if (a.parryBufferTimer > 0 && a.action === 'idle' && a.stamina >= 20) {
@@ -439,6 +476,7 @@ export class MatchRoom {
         x: a.x,
         y: a.y - 36,
         color: a.appearance.accentColor,
+        targetPlayerId: a.playerId,
       });
     } else if (a.kickBufferTimer > 0 && a.action === 'idle' && a.attackCooldown <= 0) {
       a.kickBufferTimer = 0;
@@ -457,13 +495,19 @@ export class MatchRoom {
       a.actionDuration = a.stats.strikeWindup + 0.17;
       a.attackCooldown = 0.24;
       a.vx += a.facing * 95;
-      this.pushEvent({ kind: 'whoosh', x: a.x, y: a.y - 40 });
+      this.pushEvent({ kind: 'whoosh', x: a.x, y: a.y - 40, targetPlayerId: a.playerId });
     } else {
       a.actionDuration = a.stats.strikeWindup * 1.45 + 0.24;
       a.attackCooldown = 0.38;
       a.vx += a.facing * 135;
       if (!a.grounded) a.vy = Math.min(a.vy + 140, 280);
-      this.pushEvent({ kind: 'whoosh', x: a.x, y: a.y - 40, text: 'heavy' });
+      this.pushEvent({
+        kind: 'whoosh',
+        x: a.x,
+        y: a.y - 40,
+        text: 'heavy',
+        targetPlayerId: a.playerId,
+      });
     }
   }
 
@@ -572,6 +616,7 @@ export class MatchRoom {
               y: dest.y,
               color: dest.colorHex,
               text: 'WARP!',
+              targetPlayerId: actor.playerId,
             });
           }
           break;
@@ -814,7 +859,12 @@ export class MatchRoom {
     });
   }
 
-  private toSnapshot(a: ServerActor): OnlineFighterSnapshot {
+  private toSnapshot(
+    a: ServerActor,
+    hideFromOpponent = false
+  ): OnlineFighterSnapshot {
+    const stealthActive = a.cloakTimer > 0;
+    const mask = hideFromOpponent && stealthActive;
     return {
       playerId: a.playerId,
       friendCode: a.friendCode,
@@ -827,19 +877,21 @@ export class MatchRoom {
       cyberTier: a.cyberTier,
       scarsCount: a.scarsCount,
       spireRank: a.spireRank,
-      x: Math.round(a.x * 10) / 10,
-      y: Math.round(a.y * 10) / 10,
-      vx: Math.round(a.vx),
-      vy: Math.round(a.vy),
+      x: mask ? 0 : Math.round(a.x * 10) / 10,
+      y: mask ? 0 : Math.round(a.y * 10) / 10,
+      vx: mask ? 0 : Math.round(a.vx),
+      vy: mask ? 0 : Math.round(a.vy),
       facing: a.facing,
-      grounded: a.grounded,
-      action: a.action,
+      grounded: mask ? true : a.grounded,
+      action: mask ? 'idle' : a.action,
       actionProgress:
-        a.actionDuration > 0 ? clamp(a.actionTimer / a.actionDuration, 0, 1) : 0,
+        mask || a.actionDuration <= 0
+          ? 0
+          : clamp(a.actionTimer / a.actionDuration, 0, 1),
       hitFlash: a.hitFlashTimer > 0,
-      scaleX: Number(a.scaleX.toFixed(2)),
-      scaleY: Number(a.scaleY.toFixed(2)),
-      walkCycle: Number(a.walkCycle.toFixed(2)),
+      scaleX: mask ? 1 : Number(a.scaleX.toFixed(2)),
+      scaleY: mask ? 1 : Number(a.scaleY.toFixed(2)),
+      walkCycle: mask ? 0 : Number(a.walkCycle.toFixed(2)),
       hp: Math.round(a.hp),
       maxHp: a.maxHp,
       stamina: Math.round(a.stamina),
@@ -847,6 +899,41 @@ export class MatchRoom {
       comboHits: a.comboHits,
       damageDealt: Math.round(a.damageDealt),
       parriesLanded: a.parriesLanded,
+      stealthActive,
+      cloakRemaining: Number(a.cloakTimer.toFixed(1)),
+      cloakUsed: a.cloakUsed,
+      hasCloak: a.cloakEquipped,
+    };
+  }
+
+  public getSnapshotFor(viewerPlayerId: string): OnlineMatchSnapshot {
+    const hideP1 = viewerPlayerId !== this.p1.playerId && this.p1.cloakTimer > 0;
+    const hideP2 = viewerPlayerId !== this.p2.playerId && this.p2.cloakTimer > 0;
+    const filteredEvents = this.pendingEvents.filter((ev) => {
+      if (
+        ev.kind === 'jump' ||
+        ev.kind === 'dash' ||
+        ev.kind === 'whoosh' ||
+        ev.kind === 'portal' ||
+        ev.kind === 'cloak'
+      ) {
+        if (hideP1 && ev.targetPlayerId === this.p1.playerId) return false;
+        if (hideP2 && ev.targetPlayerId === this.p2.playerId) return false;
+      }
+      return true;
+    });
+
+    return {
+      matchId: this.matchId,
+      stratumId: this.stratum.id,
+      timeRemaining: Math.ceil(this.timeRemaining),
+      banner: this.banner,
+      heals: this.heals.map((h) => ({ ...h })),
+      fighters: [
+        this.toSnapshot(this.p1, hideP1),
+        this.toSnapshot(this.p2, hideP2),
+      ],
+      events: filteredEvents,
     };
   }
 

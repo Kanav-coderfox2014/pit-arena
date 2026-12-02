@@ -55,6 +55,7 @@ function buildProfilePayload(save: PlayerSaveData) {
     appearance: save.appearance,
     cyberLimbTier: save.lineage.cyberLimbTier,
     scarsCount: save.lineage.scarsCount,
+    cloakEquipped: Boolean(save.hasInvisibilityCloak && save.cloakEquipped),
   };
 }
 
@@ -64,6 +65,7 @@ export class OnlineClient {
   private disposed = false;
   private latestSave: PlayerSaveData;
   private handlers: OnlineClientHandlers;
+  private pendingQueue: { type: string; payload: unknown }[] = [];
   private boundPageHide: () => void;
   private boundPageShow: () => void;
 
@@ -113,6 +115,13 @@ export class OnlineClient {
           profile: buildProfilePayload(this.latestSave),
           clientFriends: this.latestSave.friends,
         });
+        if (this.pendingQueue.length > 0) {
+          const queued = [...this.pendingQueue];
+          this.pendingQueue = [];
+          for (const item of queued) {
+            this.send(item.type, item.payload);
+          }
+        }
       };
 
       ws.onmessage = (event) => {
@@ -191,12 +200,26 @@ export class OnlineClient {
     this.send('matchmaking:leave', {});
   }
 
-  public sendDuelInvite(toPlayerId: string, stratumId?: number): void {
-    this.send('invite:send', { toPlayerId, stratumId });
+  public sendDuelInvite(
+    target:
+      | string
+      | { playerId: string; friendCode?: string; handle?: string },
+    stratumId?: number
+  ): void {
+    const payload =
+      typeof target === 'string'
+        ? { toPlayerId: target, stratumId }
+        : {
+            toPlayerId: target.playerId,
+            toFriendCode: target.friendCode,
+            toHandle: target.handle,
+            stratumId,
+          };
+    this.sendOrQueue('invite:send', payload);
   }
 
   public respondToInvite(inviteId: string, accepted: boolean): void {
-    this.send('invite:respond', { inviteId, accepted });
+    this.sendOrQueue('invite:respond', { inviteId, accepted });
   }
 
   public sendCombatInput(matchId: string, input: OnlineCombatInput): void {
@@ -205,6 +228,15 @@ export class OnlineClient {
 
   public forfeitMatch(matchId: string): void {
     this.send('match:forfeit', { matchId });
+  }
+
+  private sendOrQueue(type: string, payload: unknown): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type, payload }));
+    } else {
+      this.pendingQueue.push({ type, payload });
+      this.connect();
+    }
   }
 
   private send(type: string, payload: unknown): void {

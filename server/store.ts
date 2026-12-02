@@ -28,6 +28,7 @@ export interface StoredPlayerProfile {
   appearance: FighterAppearance;
   cyberLimbTier: 0 | 1 | 2 | 3;
   scarsCount: number;
+  cloakEquipped?: boolean;
   updatedAt: number;
 }
 
@@ -135,12 +136,18 @@ export class SocialStore {
         headgear: input.appearance?.headgear ?? 'none',
         backGear: input.appearance?.backGear ?? 'none',
         aura: input.appearance?.aura ?? 'none',
+        armorSkin: input.appearance?.armorSkin ?? 'none',
+        hairStyle: input.appearance?.hairStyle ?? 'none',
+        faceGear: input.appearance?.faceGear ?? 'none',
+        pet: input.appearance?.pet ?? 'none',
+        weaponFx: input.appearance?.weaponFx ?? 'none',
       },
       cyberLimbTier: Math.max(
         0,
         Math.min(3, Math.round(Number(input.cyberLimbTier) || 0))
       ) as 0 | 1 | 2 | 3,
       scarsCount: Math.max(0, Math.min(999, Math.round(Number(input.scarsCount) || 0))),
+      cloakEquipped: Boolean(input.cloakEquipped),
       updatedAt: Date.now(),
     };
 

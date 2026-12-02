@@ -1,16 +1,29 @@
 import React, { useRef, useState } from 'react';
 
 export type HoldControl = 'left' | 'right' | 'jump';
-export type TapAction = 'jump' | 'drop' | 'strike' | 'kick' | 'dash' | 'parry';
+export type TapAction =
+  | 'jump'
+  | 'drop'
+  | 'strike'
+  | 'kick'
+  | 'dash'
+  | 'parry'
+  | 'cloak';
 
 interface TouchControlsProps {
   parryReady: boolean;
+  hasCloak?: boolean;
+  cloakUsed?: boolean;
+  cloakRemaining?: number;
   onHoldChange: (control: HoldControl, active: boolean) => void;
   onTriggerAction: (action: TapAction) => void;
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   parryReady,
+  hasCloak = false,
+  cloakUsed = false,
+  cloakRemaining = 0,
   onHoldChange,
   onTriggerAction,
 }) => {
@@ -165,8 +178,35 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </div>
       </div>
 
-      {/* Right Hand: Combat Actions (Strike, Kick, Dash, Parry) */}
-      <div className="pointer-events-auto grid grid-cols-2 gap-1.5 touch-none">
+      {/* Right Hand: Combat Actions (Cloak, Strike, Kick, Dash, Parry) */}
+      <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none">
+        {hasCloak && (
+          <button
+            type="button"
+            data-testid="touch-cloak"
+            aria-label="Invisibility Cloak"
+            disabled={cloakUsed && cloakRemaining <= 0}
+            onPointerDown={(e) => handleTapDown(e, 'cloak', 'cloak')}
+            onPointerUp={(e) => handleTapUp(e, 'cloak')}
+            onPointerCancel={(e) => handleTapUp(e, 'cloak')}
+            onLostPointerCapture={(e) => handleTapUp(e, 'cloak')}
+            className={`px-3 h-9 rounded border font-display font-extrabold text-xs tracking-wider touch-none select-none cursor-pointer transition-transform ${
+              cloakRemaining > 0
+                ? 'bg-emerald-400 border-emerald-200 text-[#0B0D11]'
+                : cloakUsed
+                ? 'bg-[#11151E]/65 border-white/10 text-slate-500 cursor-not-allowed'
+                : 'bg-emerald-500/25 border-emerald-400/75 text-emerald-200'
+            }`}
+          >
+            {cloakRemaining > 0
+              ? `CLOAK ${cloakRemaining.toFixed(1)}s`
+              : cloakUsed
+              ? 'CLOAK SPENT'
+              : 'CLOAK 5s'}
+          </button>
+        )}
+
+        <div className="grid grid-cols-2 gap-1.5 touch-none">
         <button
           type="button"
           data-testid="touch-parry"
@@ -236,6 +276,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         >
           KICK
         </button>
+        </div>
       </div>
     </div>
   );

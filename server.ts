@@ -38,7 +38,46 @@ const store = new SocialStore();
 const clientsByPlayerId = new Map<string, ConnectedClient>();
 const matchmakingQueue = new Map<string, QueuedPlayer>();
 const activeMatches = new Map<string, MatchRoom>();
-const pendingInvites = new Map<string, IncomingDuelInvite & { toPlayerId: string }>();
+const pendingInvites = new Map<
+  string,
+  IncomingDuelInvite & {
+    toPlayerId: string;
+    toFriendCode?: string;
+    toHandle?: string;
+  }
+>();
+
+function resolveConnectedClient(
+  toPlayerId?: string,
+  toFriendCode?: string,
+  toHandle?: string
+): ConnectedClient | undefined {
+  if (toPlayerId) {
+    const direct = clientsByPlayerId.get(toPlayerId);
+    if (direct && direct.ws.readyState === WebSocket.OPEN) return direct;
+  }
+  const cleanCode = (toFriendCode ?? '').trim().toUpperCase();
+  const cleanHandle = (toHandle ?? '').trim().replace(/^@/, '').toUpperCase();
+  for (const client of clientsByPlayerId.values()) {
+    if (client.ws.readyState !== WebSocket.OPEN) continue;
+    if (cleanCode && client.profile.friendCode.toUpperCase() === cleanCode) {
+      return client;
+    }
+    if (cleanHandle && client.profile.handle.toUpperCase() === cleanHandle) {
+      return client;
+    }
+  }
+  return undefined;
+}
+
+function pruneExpiredInvites(): void {
+  const now = Date.now();
+  for (const [id, inv] of pendingInvites.entries()) {
+    if (now - inv.createdAt > 90_000) {
+      pendingInvites.delete(id);
+    }
+  }
+}
 
 function sendWs(ws: WebSocket, type: string, payload: unknown): void {
   if (ws.readyState === WebSocket.OPEN) {
@@ -115,7 +154,7 @@ function startHumanMatch(
     stratumId,
     player1: c1.profile,
     player2: c2.profile,
-    onBroadcastState: (snap: OnlineMatchSnapshot) => {
+    onBroadcastState: (snapP1: OnlineMatchSnapshot, snapP2: OnlineMatchSnapshot) => {
       const p1Client = clientsByPlayerId.get(c1.playerId);
       const p2Client = clientsByPlayerId.get(c2.playerId);
       if (!initialized) {
@@ -125,9 +164,9 @@ function startHumanMatch(
             matchId,
             stratumId: room.stratum.id,
             youPlayerId: c1.playerId,
-            opponent: snap.fighters[1],
+            opponent: snapP1.fighters[1],
             isFriendDuel,
-            initialState: snap,
+            initialState: snapP1,
           });
         }
         if (p2Client) {
@@ -135,14 +174,14 @@ function startHumanMatch(
             matchId,
             stratumId: room.stratum.id,
             youPlayerId: c2.playerId,
-            opponent: snap.fighters[0],
+            opponent: snapP2.fighters[0],
             isFriendDuel,
-            initialState: snap,
+            initialState: snapP2,
           });
         }
       } else {
-        if (p1Client) sendWs(p1Client.ws, 'match:state', { state: snap });
-        if (p2Client) sendWs(p2Client.ws, 'match:state', { state: snap });
+        if (p1Client) sendWs(p1Client.ws, 'match:state', { state: snapP1 });
+        if (p2Client) sendWs(p2Client.ws, 'match:state', { state: snapP2 });
       }
     },
     onMatchEnded: (result: MatchEndPayload) => {
@@ -425,6 +464,19 @@ async function createApp(): Promise<void> {
         if (pendingGifts.length > 0) {
           sendWs(ws, 'gift:received', { gifts: pendingGifts });
         }
+        pruneExpiredInvites();
+        for (const inv of pendingInvites.values()) {
+          const matchesTarget =
+            inv.toPlayerId === saved.playerId ||
+            (inv.toFriendCode &&
+              inv.toFriendCode.toUpperCase() === saved.friendCode.toUpperCase()) ||
+            (inv.toHandle &&
+              inv.toHandle.toUpperCase() === saved.handle.toUpperCase());
+          if (matchesTarget && inv.fromPlayerId !== saved.playerId) {
+            inv.toPlayerId = saved.playerId;
+            sendWs(ws, 'invite:received', { invite: inv });
+          }
+        }
         broadcastPresence();
         return;
       }
@@ -512,20 +564,30 @@ async function createApp(): Promise<void> {
       }
 
       if (type === 'invite:send') {
+        pruneExpiredInvites();
         const toPlayerId = String(payload.toPlayerId ?? '');
-        if (toPlayerId === client.playerId) {
+        const toFriendCode =
+          typeof payload.toFriendCode === 'string' ? payload.toFriendCode : undefined;
+        const toHandle =
+          typeof payload.toHandle === 'string' ? payload.toHandle : undefined;
+
+        const target = resolveConnectedClient(toPlayerId, toFriendCode, toHandle);
+        if (
+          toPlayerId === client.playerId ||
+          (target && target.playerId === client.playerId)
+        ) {
           sendWs(client.ws, 'invite:error', {
             message: 'You cannot challenge yourself.',
           });
           return;
         }
-        const target = clientsByPlayerId.get(toPlayerId);
         if (!target || target.ws.readyState !== WebSocket.OPEN) {
-          if (target) {
-            cleanupDisconnectedClient(toPlayerId, target.ws);
+          const stale = toPlayerId ? clientsByPlayerId.get(toPlayerId) : undefined;
+          if (stale && stale.ws.readyState !== WebSocket.OPEN) {
+            cleanupDisconnectedClient(toPlayerId, stale.ws);
           }
           sendWs(client.ws, 'invite:error', {
-            message: 'Friend is offline right now.',
+            message: 'Friend is offline right now — use 1v1 Ghost or wait for them to connect.',
           });
           return;
         }
@@ -549,7 +611,11 @@ async function createApp(): Promise<void> {
             : pickRandomArenaId();
         const chosenArenaName = getStratum(chosenArenaId).name;
 
-        const invite: IncomingDuelInvite & { toPlayerId: string } = {
+        const invite: IncomingDuelInvite & {
+          toPlayerId: string;
+          toFriendCode?: string;
+          toHandle?: string;
+        } = {
           inviteId: `inv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
           fromPlayerId: client.playerId,
           fromHandle: client.profile.handle,
@@ -560,6 +626,8 @@ async function createApp(): Promise<void> {
           stratumId: chosenArenaId,
           stratumName: chosenArenaName,
           toPlayerId: target.playerId,
+          toFriendCode: target.profile.friendCode,
+          toHandle: target.profile.handle,
           createdAt: Date.now(),
         };
         pendingInvites.set(invite.inviteId, invite);

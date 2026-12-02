@@ -80,6 +80,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>{stratum.name}</span>
             <span aria-hidden="true">·</span>
             <span>{save.safeCreds} Safe Creds</span>
+            <span aria-hidden="true">·</span>
+            <span data-testid="title-emeralds" className="text-emerald-400 font-bold">
+              {save.emeralds} Emeralds ◈
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-slate-400">
@@ -328,6 +332,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <span className="text-slate-300">Parry Shield (20 Stamina, Stuns Rivals)</span>
                   <span className="text-sky-300 font-bold">Spacebar</span>
                 </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-white/5">
+                  <span className="text-slate-300">Invisibility Cloak (5s True Stealth)</span>
+                  <span className="text-emerald-300 font-bold">E Key (Once/Match)</span>
+                </div>
                 <div className="flex items-center justify-between py-1.5">
                   <span className="text-slate-300">Pause / Restart / Mute</span>
                   <span className="text-slate-200 font-bold">P or Esc / R / M</span>
@@ -393,11 +401,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </p>
             </div>
             <div className="bg-[#131720] border border-white/10 rounded-md p-4 space-y-1.5">
-              <div className="text-xs font-mono-tabular font-bold text-sky-400">
-                ONLINE 1V1, FRIENDS &amp; GIFTS
+              <div className="text-xs font-mono-tabular font-bold text-emerald-400">
+                BOSS EMERALDS &amp; CLOAK
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Add friends by Friend Code to see live online status, send 1v1 Me challenges, or gift armor and gear. Fight Me links launch offline AI build snapshots of your friend&apos;s fighter.
+                Defeating Spire Bosses awards Emeralds (◈) for the Emerald Vault: spray-painted armor skins, hair, face masks, companion pets, and the 5-second Invisibility Cloak.
               </p>
             </div>
           </div>

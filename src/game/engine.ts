@@ -1934,7 +1934,7 @@ export class ArenaEngine {
     const breakThreshold = Math.round(actor.maxHp * 0.35);
     if (actor.hp > 0 && actor.hp <= breakThreshold) {
       actor.armorBroken = true;
-      const armor = ARMOR_DEFINITIONS[actor.armorId];
+      const armor = ARMOR_DEFINITIONS[actor.armorId] ?? ARMOR_DEFINITIONS.none;
       this.spawnBurst(actor.x, actor.y - 46, 16, armor.primaryHex, 'spark');
       this.spawnBurst(actor.x, actor.y - 46, 10, armor.trimHex, 'spark');
       this.spawnRing(actor.x, actor.y - 46, armor.trimHex);
@@ -2256,12 +2256,15 @@ export class ArenaEngine {
         timeSec: this.animClock,
       });
     }
-    drawArticulatedFighter(ctx, pSnap, {
-      showTag: this.phase === 'playing' && !this.replayPlaying && !playerStealth,
-      tagText: 'YOU',
-      timeSec: this.animClock,
-      isStealthOwner: playerStealth,
-    });
+    drawArticulatedFighter(
+      ctx,
+      playerStealth ? { ...pSnap, isStealthOwner: true } : pSnap,
+      {
+        showTag: this.phase === 'playing' && !this.replayPlaying && !playerStealth,
+        tagText: 'YOU',
+        timeSec: this.animClock,
+      }
+    );
 
     this.renderParticles(ctx);
     this.renderCallouts(ctx);

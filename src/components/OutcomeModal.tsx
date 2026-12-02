@@ -115,6 +115,11 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
         headgear: save.appearance.headgear,
         backGear: save.appearance.backGear,
         aura: save.appearance.aura,
+        armorSkin: save.appearance.armorSkin ?? 'none',
+        hairStyle: save.appearance.hairStyle ?? 'none',
+        faceGear: save.appearance.faceGear ?? 'none',
+        pet: save.appearance.pet ?? 'none',
+        weaponFx: save.appearance.weaponFx ?? 'none',
         armorId: save.armorId,
         armorBroken: false,
         cyberTier: save.lineage.cyberLimbTier,
@@ -147,6 +152,11 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
         headgear: oppAppearance.headgear,
         backGear: oppAppearance.backGear,
         aura: oppAppearance.aura,
+        armorSkin: oppAppearance.armorSkin ?? 'none',
+        hairStyle: oppAppearance.hairStyle ?? 'none',
+        faceGear: oppAppearance.faceGear ?? 'none',
+        pet: oppAppearance.pet ?? 'none',
+        weaponFx: oppAppearance.weaponFx ?? 'none',
         armorId: result.opponentArmorId ?? 'none',
         armorBroken: false,
         cyberTier: result.opponentCyberTier ?? 0,
@@ -285,6 +295,14 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
             <div className="font-display font-bold text-2xl text-amber-400 tabular-nums">
               {result.won ? `${result.pocketAfter} Creds` : `${save.safeCreds} Creds`}
             </div>
+            {result.emeraldsEarned > 0 && (
+              <div
+                data-testid="outcome-emeralds-earned"
+                className="text-xs font-mono-tabular font-bold text-emerald-400 mt-0.5"
+              >
+                +{result.emeraldsEarned} Emeralds ◈
+              </div>
+            )}
           </div>
 
           <div className="bg-[#0B0D11] border border-white/10 rounded p-3">

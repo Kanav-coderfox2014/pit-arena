@@ -35,7 +35,11 @@ interface SocialModalProps {
   onCancelQuickMatch: () => void;
   onAddFriend: (query: string) => Promise<{ ok: boolean; reason?: string }>;
   onRemoveFriend: (playerId: string) => void;
-  onChallengeFriend: (playerId: string, handle: string, stratumId?: number) => void;
+  onChallengeFriend: (
+    target: { playerId: string; friendCode?: string; handle: string },
+    stratumId?: number
+  ) => void;
+  onFightOfflineFriendGhost: (friend: FriendEntry, stratumId?: number) => void;
   onRespondInvite: (inviteId: string, accepted: boolean) => void;
   onOpenArmoryForGift: (friendPlayerId: string) => void;
   onLaunchFightUrl: (ghost: RivalFighter) => void;
@@ -57,6 +61,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
   onAddFriend,
   onRemoveFriend,
   onChallengeFriend,
+  onFightOfflineFriendGhost,
   onRespondInvite,
   onOpenArmoryForGift,
   onLaunchFightUrl,
@@ -73,14 +78,32 @@ export const SocialModal: React.FC<SocialModalProps> = ({
 
   const fightMeUrl = `${window.location.origin}${window.location.pathname}?fight=${encodeChallengeDNA(save)}`;
 
-  const onlineMap = new Map<string, OnlinePlayerSummary>();
+  const onlineByPlayerId = new Map<string, OnlinePlayerSummary>();
+  const onlineByFriendCode = new Map<string, OnlinePlayerSummary>();
+  const onlineByHandle = new Map<string, OnlinePlayerSummary>();
   for (const p of onlinePlayers) {
-    onlineMap.set(p.playerId, p);
+    onlineByPlayerId.set(p.playerId, p);
+    if (p.friendCode) {
+      onlineByFriendCode.set(p.friendCode.toUpperCase(), p);
+    }
+    if (p.handle) {
+      onlineByHandle.set(p.handle.replace(/^@/, '').toUpperCase(), p);
+    }
   }
 
   const friendIds = new Set(save.friends.map((f) => f.playerId));
+  const friendCodes = new Set(
+    save.friends.map((f) => f.friendCode.toUpperCase()).filter(Boolean)
+  );
+  const friendHandles = new Set(
+    save.friends.map((f) => f.handle.replace(/^@/, '').toUpperCase()).filter(Boolean)
+  );
   const otherOnlinePlayers = onlinePlayers.filter(
-    (p) => p.playerId !== save.playerId && !friendIds.has(p.playerId)
+    (p) =>
+      p.playerId !== save.playerId &&
+      !friendIds.has(p.playerId) &&
+      !friendCodes.has(p.friendCode.toUpperCase()) &&
+      !friendHandles.has(p.handle.replace(/^@/, '').toUpperCase())
   );
   const otherOnlineCount = onlinePlayers.filter((p) => p.playerId !== save.playerId).length;
 
@@ -140,7 +163,10 @@ export const SocialModal: React.FC<SocialModalProps> = ({
   };
 
   const renderFriendRow = (friend: FriendEntry) => {
-    const live = onlineMap.get(friend.playerId);
+    const live =
+      onlineByPlayerId.get(friend.playerId) ??
+      onlineByFriendCode.get(friend.friendCode.toUpperCase()) ??
+      onlineByHandle.get(friend.handle.replace(/^@/, '').toUpperCase());
     const isOnline = Boolean(live);
     const inMatch = live?.status === 'in_match';
     const rigName = RIG_DEFINITIONS[live?.rigId ?? friend.rigId]?.name ?? friend.rigId;
@@ -188,20 +214,40 @@ export const SocialModal: React.FC<SocialModalProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={!isOnline || inMatch || isMatchActive}
-            onClick={() =>
-              onChallengeFriend(
-                friend.playerId,
-                live?.handle ?? friend.handle,
-                selectedArenaId === 0 ? undefined : selectedArenaId
-              )
-            }
-            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:bg-[#1C222E] disabled:text-slate-500 text-[#0B0D11] text-xs font-bold rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            {inMatch ? 'In Match' : isOnline ? '1v1 Me' : 'Offline'}
-          </button>
+          {isOnline ? (
+            <button
+              type="button"
+              disabled={inMatch || isMatchActive}
+              onClick={() =>
+                onChallengeFriend(
+                  {
+                    playerId: live!.playerId,
+                    friendCode: live!.friendCode || friend.friendCode,
+                    handle: live!.handle || friend.handle,
+                  },
+                  selectedArenaId === 0 ? undefined : selectedArenaId
+                )
+              }
+              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:bg-[#1C222E] disabled:text-slate-500 text-[#0B0D11] text-xs font-bold rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              {inMatch ? 'In Match' : '1v1 Me'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isMatchActive}
+              title="Friend is offline — duel their AI Ghost copy right now"
+              onClick={() =>
+                onFightOfflineFriendGhost(
+                  friend,
+                  selectedArenaId === 0 ? undefined : selectedArenaId
+                )
+              }
+              className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#273042] disabled:opacity-50 border border-sky-400/45 text-sky-300 text-xs font-bold rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              1v1 Ghost
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenArmoryForGift(friend.playerId)}
@@ -669,8 +715,11 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                             disabled={p.status === 'in_match' || isMatchActive}
                             onClick={() =>
                               onChallengeFriend(
-                                p.playerId,
-                                p.handle,
+                                {
+                                  playerId: p.playerId,
+                                  friendCode: p.friendCode,
+                                  handle: p.handle,
+                                },
                                 selectedArenaId === 0 ? undefined : selectedArenaId
                               )
                             }
