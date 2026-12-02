@@ -22,9 +22,48 @@ export type BackAccessoryId =
   | 'tattered_scarf'
   | 'jet_wings'
   | 'plasma_thrusters'
-  | 'spiked_mantle';
+  | 'spiked_mantle'
+  | 'katana_rig'
+  | 'holo_banner'
+  | 'spider_arms'
+  | 'seraph_wings';
 
 export type AuraId = 'none' | 'ember_sparks' | 'arc_static' | 'void_ring';
+
+export type ArmorSkinId =
+  | 'none'
+  | 'neon_splatter'
+  | 'hazard_tag'
+  | 'cyber_camo'
+  | 'molten_graffiti'
+  | 'chromatic_stencil';
+
+export type HairStyleId =
+  | 'none'
+  | 'apex_spikes'
+  | 'twin_braids'
+  | 'samurai_topknot'
+  | 'flame_mane';
+
+export type FaceAccessoryId =
+  | 'none'
+  | 'tactical_shades'
+  | 'oni_half_mask'
+  | 'fang_respirator'
+  | 'holo_scouter';
+
+export type PetId =
+  | 'none'
+  | 'repair_bot'
+  | 'cyber_raven'
+  | 'spark_wisp'
+  | 'mecha_drake';
+
+export type WeaponFxId =
+  | 'none'
+  | 'emerald_slash'
+  | 'void_lightning'
+  | 'solar_flare';
 
 export type ArmorId =
   | 'none'
@@ -51,6 +90,11 @@ export interface FighterAppearance {
   headgear: HeadAccessoryId;
   backGear: BackAccessoryId;
   aura: AuraId;
+  armorSkin?: ArmorSkinId;
+  hairStyle?: HairStyleId;
+  faceGear?: FaceAccessoryId;
+  pet?: PetId;
+  weaponFx?: WeaponFxId;
 }
 
 export type ArenaHazardType =
@@ -233,6 +277,14 @@ export interface GiftPayload {
   createdAt: number;
 }
 
+export interface GiftCartItem {
+  category: GiftCategory;
+  itemId: string;
+  itemName: string;
+  cost: number;
+  swatchHex?: string;
+}
+
 export interface IncomingDuelInvite {
   inviteId: string;
   fromPlayerId: string;
@@ -256,6 +308,7 @@ export interface OnlineCombatInput {
   kickPressed: boolean;
   dashPressed: boolean;
   parryPressed: boolean;
+  cloakPressed?: boolean;
 }
 
 export interface OnlineFighterSnapshot {
@@ -289,6 +342,10 @@ export interface OnlineFighterSnapshot {
   comboHits: number;
   damageDealt: number;
   parriesLanded: number;
+  stealthActive?: boolean;
+  cloakRemaining?: number;
+  cloakUsed?: boolean;
+  hasCloak?: boolean;
 }
 
 export interface OnlineMatchEvent {
@@ -307,6 +364,7 @@ export interface OnlineMatchEvent {
     | 'steam'
     | 'shock'
     | 'laser'
+    | 'cloak'
     | 'countdown'
     | 'go';
   x: number;
@@ -333,6 +391,7 @@ export interface PlayerSaveData {
   handle: string;
   safeCreds: number;
   pocketCreds: number;
+  emeralds: number;
   currentStreak: number;
   bestStreak: number;
   carriedHpRatio: number;
@@ -349,6 +408,9 @@ export interface PlayerSaveData {
   tuning: PhysicsTuning;
   appearance: FighterAppearance;
   unlockedAccessories: string[];
+  unlockedEmeraldItems: string[];
+  hasInvisibilityCloak: boolean;
+  cloakEquipped: boolean;
   unlockedColors: string[];
   savedArenas: number[];
   friends: FriendEntry[];
@@ -385,6 +447,7 @@ export interface MatchResultSnapshot {
   koMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter' | 'timeout';
   pocketBefore: number;
   rewardEarned: number;
+  emeraldsEarned: number;
   pocketAfter: number;
   streakAfter: number;
   bossContractProgress: number;
@@ -406,6 +469,7 @@ export interface ChallengeDNA {
   sc: number; // scarsCount
   tr: string | null; // trophy
   ap?: [string, string, HeadAccessoryId, BackAccessoryId, AuraId]; // custom appearance
+  em?: [ArmorSkinId, HairStyleId, FaceAccessoryId, PetId, WeaponFxId]; // emerald cosmetics
   ar?: ArmorId; // armorId
   fc?: string; // friendCode
   pid?: string; // playerId
@@ -417,6 +481,9 @@ export interface HudLiveState {
   playerStamina: number;
   playerParryReady: boolean;
   playerArmorBroken: boolean;
+  playerHasCloak: boolean;
+  playerCloakUsed: boolean;
+  playerCloakRemaining: number;
   opponentHp: number;
   opponentMaxHp: number;
   opponentStamina: number;

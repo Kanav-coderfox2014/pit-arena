@@ -21,7 +21,7 @@ export const SpireModal: React.FC<SpireModalProps> = ({
   onFightStratumRival,
   onFightBoss,
 }) => {
-  // Display Stratum 7 (Apex Throne) at top down to Stratum 1 (Rust Pit) at bottom
+  // Display Stratum 12 (Celestial Summit) at top down to Stratum 1 (Rust Pit) at bottom
   const strataTopDown = [...STRATA].reverse();
 
   return (
@@ -34,7 +34,7 @@ export const SpireModal: React.FC<SpireModalProps> = ({
               Persistent Vertical Hierarchy · Rank #{save.spireRank.toLocaleString()} · Overlord: {OVERLORD_HANDLE}
             </div>
             <h2 className="font-display font-extrabold text-3xl tracking-wide text-slate-100">
-              THE SPIRE — 7 STRATA
+              THE SPIRE — {STRATA.length} STRATA
             </h2>
           </div>
           <button
@@ -69,7 +69,7 @@ export const SpireModal: React.FC<SpireModalProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular text-slate-400 mb-0.5">
                     <span style={{ color: s.accentHex }} className="font-bold">
-                      STRATUM 0{s.id}
+                      STRATUM {String(s.id).padStart(2, '0')}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{s.mapLayout.heightTiers} Floors</span>

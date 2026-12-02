@@ -3,7 +3,7 @@ import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import { MATCHMAKING_WAIT_SECONDS } from './src/game/constants.ts';
+import { MATCHMAKING_WAIT_SECONDS, STRATA } from './src/game/constants.ts';
 import { getStratum, pickDisguisedOnlineOpponent, pickRandomArenaId } from './src/game/rules.ts';
 import type {
   FriendEntry,
@@ -284,6 +284,40 @@ async function createApp(): Promise<void> {
     res.json({ ok: true, gift: result.gift });
   });
 
+  app.post('/api/gifts/send-batch', (req, res) => {
+    const body = req.body as {
+      fromPlayerId?: string;
+      toPlayerId?: string;
+      items?: { category: GiftCategory; itemId: string }[];
+      senderProfile?: Partial<StoredPlayerProfile>;
+    };
+    if (body?.senderProfile) {
+      store.upsertProfile(body.senderProfile);
+    }
+    if (!body?.fromPlayerId || !body?.toPlayerId || !Array.isArray(body?.items) || body.items.length === 0) {
+      res.status(400).json({ ok: false, reason: 'Missing gift bundle details' });
+      return;
+    }
+    const result = store.createGiftBatch({
+      fromPlayerId: body.fromPlayerId,
+      toPlayerId: body.toPlayerId,
+      items: body.items,
+    });
+    if (!result.ok || !result.gifts) {
+      res.status(400).json({ ok: false, reason: result.reason ?? 'Gift bundle failed' });
+      return;
+    }
+
+    const recipientClient = clientsByPlayerId.get(body.toPlayerId);
+    if (recipientClient) {
+      sendWs(recipientClient.ws, 'gift:received', {
+        gifts: result.gifts,
+      });
+    }
+
+    res.json({ ok: true, gifts: result.gifts });
+  });
+
   app.post('/api/gifts/ack', (req, res) => {
     const body = req.body as { playerId?: string; giftIds?: string[] };
     if (!body?.playerId || !Array.isArray(body.giftIds)) {
@@ -510,7 +544,9 @@ async function createApp(): Promise<void> {
 
         const rawArena = Number(payload.stratumId);
         const chosenArenaId =
-          rawArena >= 1 && rawArena <= 7 ? Math.round(rawArena) : pickRandomArenaId();
+          rawArena >= 1 && rawArena <= STRATA.length
+            ? Math.round(rawArena)
+            : pickRandomArenaId();
         const chosenArenaName = getStratum(chosenArenaId).name;
 
         const invite: IncomingDuelInvite & { toPlayerId: string } = {

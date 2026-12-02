@@ -2,6 +2,7 @@ import { arenaAudio } from './audio';
 import {
   ARMOR_DEFINITIONS,
   DEFAULT_APPEARANCE,
+  INVISIBILITY_CLOAK_DURATION,
   OVERLORD_HANDLE,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
@@ -15,21 +16,26 @@ import {
 import { clamp, computeDerivedRigStats, getStratum } from './rules';
 import type {
   ArmorId,
+  ArmorSkinId,
   AuraId,
   BackAccessoryId,
   DerivedRigStats,
+  FaceAccessoryId,
   FighterAppearance,
   GamePhase,
+  HairStyleId,
   HeadAccessoryId,
   HeuristicProfile,
   HudLiveState,
   OnlineCombatInput,
   OnlineFighterSnapshot,
   OnlineMatchSnapshot,
+  PetId,
   PlayerSaveData,
   RigId,
   RivalFighter,
   StratumDefinition,
+  WeaponFxId,
 } from './types';
 
 interface FighterActor {
@@ -43,8 +49,16 @@ interface FighterActor {
   headgear: HeadAccessoryId;
   backGear: BackAccessoryId;
   aura: AuraId;
+  armorSkin: ArmorSkinId;
+  hairStyle: HairStyleId;
+  faceGear: FaceAccessoryId;
+  pet: PetId;
+  weaponFx: WeaponFxId;
   armorId: ArmorId;
   armorBroken: boolean;
+  cloakEquipped: boolean;
+  cloakUsed: boolean;
+  cloakTimer: number;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   isBoss: boolean;
@@ -240,6 +254,7 @@ export class ArenaEngine {
     kickPressed: false,
     dashPressed: false,
     parryPressed: false,
+    cloakPressed: false,
   };
   private onlinePendingResult: {
     won: boolean;
@@ -349,7 +364,19 @@ export class ArenaEngine {
     this.player.headgear = appearance.headgear;
     this.player.backGear = appearance.backGear;
     this.player.aura = appearance.aura;
+    this.player.armorSkin = appearance.armorSkin ?? 'none';
+    this.player.hairStyle = appearance.hairStyle ?? 'none';
+    this.player.faceGear = appearance.faceGear ?? 'none';
+    this.player.pet = appearance.pet ?? 'none';
+    this.player.weaponFx = appearance.weaponFx ?? 'none';
     this.needsFrozenRender = true;
+  }
+
+  public updatePlayerCloak(cloakEquipped: boolean): void {
+    if (!this.player || !this.player.isPlayer) return;
+    this.player.cloakEquipped = cloakEquipped;
+    this.needsFrozenRender = true;
+    this.emitHud();
   }
 
   public updatePlayerArmor(armorId: ArmorId): void {
@@ -454,6 +481,8 @@ export class ArenaEngine {
             this.onlinePendingEdges.kickPressed = true;
           } else if (e.code === 'KeyL' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
             this.onlinePendingEdges.dashPressed = true;
+          } else if (e.code === 'KeyE') {
+            this.onlinePendingEdges.cloakPressed = true;
           } else if (e.code === 'Space') {
             e.preventDefault();
             this.onlinePendingEdges.parryPressed = true;
@@ -479,6 +508,8 @@ export class ArenaEngine {
           this.kickBufferTimer = 0.14;
         } else if (e.code === 'KeyL' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
           this.dashBufferTimer = 0.14;
+        } else if (e.code === 'KeyE') {
+          this.tryActivateCloak(this.player);
         } else if (e.code === 'Space') {
           e.preventDefault();
           this.parryBufferTimer = 0.14;
@@ -520,7 +551,7 @@ export class ArenaEngine {
   }
 
   public triggerVirtualAction(
-    action: 'jump' | 'drop' | 'strike' | 'kick' | 'dash' | 'parry'
+    action: 'jump' | 'drop' | 'strike' | 'kick' | 'dash' | 'parry' | 'cloak'
   ): void {
     if (this.phase !== 'playing' || this.replayPlaying || this.isCountdownLocked()) return;
     if (this.onlineMode) {
@@ -530,6 +561,7 @@ export class ArenaEngine {
       else if (action === 'kick') this.onlinePendingEdges.kickPressed = true;
       else if (action === 'dash') this.onlinePendingEdges.dashPressed = true;
       else if (action === 'parry') this.onlinePendingEdges.parryPressed = true;
+      else if (action === 'cloak') this.onlinePendingEdges.cloakPressed = true;
       this.flushOnlineInput(true);
       return;
     }
@@ -550,6 +582,8 @@ export class ArenaEngine {
       this.dashBufferTimer = 0.14;
     } else if (action === 'parry') {
       this.parryBufferTimer = 0.14;
+    } else if (action === 'cloak') {
+      this.tryActivateCloak(this.player);
     }
   }
 
@@ -656,6 +690,7 @@ export class ArenaEngine {
       title: RIG_DEFINITIONS[save.rigId].name,
       rigId: save.rigId,
       armorId: save.armorId ?? 'none',
+      cloakEquipped: Boolean(save.hasInvisibilityCloak && save.cloakEquipped),
       tuning: save.tuning,
       appearance: save.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: save.lineage.cyberLimbTier,
@@ -724,6 +759,7 @@ export class ArenaEngine {
       kickPressed: false,
       dashPressed: false,
       parryPressed: false,
+      cloakPressed: false,
     };
 
     this.stratum = getStratum(initialState.stratumId);
@@ -753,6 +789,7 @@ export class ArenaEngine {
       title: youSnap.title,
       rigId: youSnap.rigId,
       armorId: youSnap.armorId,
+      cloakEquipped: Boolean(youSnap.hasCloak),
       tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
       appearance: youSnap.appearance,
       cyberTier: youSnap.cyberTier,
@@ -777,6 +814,7 @@ export class ArenaEngine {
       title: oppSnap.title,
       rigId: oppSnap.rigId,
       armorId: oppSnap.armorId,
+      cloakEquipped: Boolean(oppSnap.hasCloak),
       tuning: { centerOfGravity: 50, limbMass: 50, dashImpulse: 50 },
       appearance: oppSnap.appearance,
       cyberTier: oppSnap.cyberTier,
@@ -839,6 +877,9 @@ export class ArenaEngine {
       actor.comboHits = s.comboHits;
       actor.damageDealt = s.damageDealt;
       actor.parriesLanded = s.parriesLanded;
+      actor.cloakTimer = s.stealthActive ? (s.cloakRemaining ?? INVISIBILITY_CLOAK_DURATION) : 0;
+      actor.cloakUsed = Boolean(s.cloakUsed);
+      if (s.hasCloak !== undefined) actor.cloakEquipped = s.hasCloak;
     };
 
     syncActor(this.player, youSnap);
@@ -902,6 +943,11 @@ export class ArenaEngine {
         this.spawnBurst(ev.x, ev.y + 40, 14, '#F43F5E', 'spark');
         this.spawnCallout(ev.x, ev.y, ev.text ?? 'LASER -9', '#F43F5E');
         arenaAudio.playHit(true);
+      } else if (ev.kind === 'cloak') {
+        this.spawnRing(ev.x, ev.y, '#34D399');
+        this.spawnBurst(ev.x, ev.y, 16, '#34D399', 'spark');
+        if (ev.text) this.spawnCallout(ev.x, ev.y - 56, ev.text, '#34D399');
+        arenaAudio.playPortal();
       } else if (ev.kind === 'ko') {
         this.spawnBurst(ev.x, ev.y, 28, '#EF4444', 'spark');
         this.spawnRing(ev.x, ev.y, '#F59E0B');
@@ -948,7 +994,8 @@ export class ArenaEngine {
       this.onlinePendingEdges.strikePressed ||
       this.onlinePendingEdges.kickPressed ||
       this.onlinePendingEdges.dashPressed ||
-      this.onlinePendingEdges.parryPressed;
+      this.onlinePendingEdges.parryPressed ||
+      this.onlinePendingEdges.cloakPressed;
 
     if (!force && !hasEdges && key === this.onlinePrevInputKey) return;
     this.onlinePrevInputKey = key;
@@ -966,6 +1013,7 @@ export class ArenaEngine {
       kickPressed: false,
       dashPressed: false,
       parryPressed: false,
+      cloakPressed: false,
     };
     this.callbacks.onOnlineInput(this.onlineMatchId, payload);
   }
@@ -991,6 +1039,7 @@ export class ArenaEngine {
     title: string;
     rigId: RigId;
     armorId?: ArmorId;
+    cloakEquipped?: boolean;
     tuning: { centerOfGravity: number; limbMass: number; dashImpulse: number };
     appearance: FighterAppearance;
     cyberTier: 0 | 1 | 2 | 3;
@@ -1016,8 +1065,16 @@ export class ArenaEngine {
       headgear: cfg.appearance.headgear,
       backGear: cfg.appearance.backGear,
       aura: cfg.appearance.aura,
+      armorSkin: cfg.appearance.armorSkin ?? 'none',
+      hairStyle: cfg.appearance.hairStyle ?? 'none',
+      faceGear: cfg.appearance.faceGear ?? 'none',
+      pet: cfg.appearance.pet ?? 'none',
+      weaponFx: cfg.appearance.weaponFx ?? 'none',
       armorId,
       armorBroken: false,
+      cloakEquipped: Boolean(cfg.cloakEquipped),
+      cloakUsed: false,
+      cloakTimer: 0,
       cyberTier: cfg.cyberTier,
       scarsCount: cfg.scarsCount,
       isBoss: cfg.isBoss,
@@ -1231,6 +1288,8 @@ export class ArenaEngine {
 
     this.matchElapsed += dt;
     this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
+    this.player.cloakTimer = Math.max(0, this.player.cloakTimer - dt);
+    this.opponent.cloakTimer = Math.max(0, this.opponent.cloakTimer - dt);
 
     this.processPlayerInput(dt);
     this.updateAI(this.opponent, this.player, dt);
@@ -1326,6 +1385,25 @@ export class ArenaEngine {
 
   private updateAI(ai: FighterActor, target: FighterActor, dt: number): void {
     if (ai.action === 'ko' || ai.action === 'stunned') return;
+
+    // While target has Invisibility Cloak active, AI loses visual lock and patrols blindly
+    if (target.cloakTimer > 0) {
+      ai.aiDecisionTimer -= dt;
+      if (ai.aiDecisionTimer <= 0) {
+        ai.aiDecisionTimer = 0.45 + Math.random() * 0.45;
+        const r = Math.random();
+        ai.aiMoveDir = r < 0.35 ? -1 : r < 0.7 ? 1 : 0;
+        ai.aiWantJump = ai.grounded && Math.random() < 0.15;
+        ai.aiWantDrop = false;
+      }
+      if (ai.action === 'idle') {
+        const control = ai.grounded ? 1 : ai.stats.airControl;
+        const targetVx = ai.aiMoveDir * ai.stats.moveSpeed * 0.55;
+        ai.vx += (targetVx - ai.vx) * Math.min(1, 9 * control * dt);
+        if (ai.aiMoveDir !== 0) ai.facing = ai.aiMoveDir;
+      }
+      return;
+    }
 
     const dx = target.x - ai.x;
     const dy = target.y - ai.y;
@@ -1472,6 +1550,18 @@ export class ArenaEngine {
     actor.actionTimer = 0;
     actor.actionDuration = actor.stats.parryWindow + 0.12;
     actor.vx *= 0.35;
+  }
+
+  private tryActivateCloak(actor: FighterActor | undefined): void {
+    if (!actor || !actor.cloakEquipped || actor.cloakUsed || actor.cloakTimer > 0) return;
+    if (actor.action === 'ko') return;
+    actor.cloakUsed = true;
+    actor.cloakTimer = INVISIBILITY_CLOAK_DURATION;
+    this.spawnBurst(actor.x, actor.y - 42, 16, '#34D399', 'spark');
+    this.spawnRing(actor.x, actor.y - 42, '#34D399');
+    this.spawnCallout(actor.x, actor.y - 96, 'CLOAKED · 5s!', '#34D399');
+    arenaAudio.playPortal();
+    this.emitHud();
   }
 
   private stepActor(actor: FighterActor, defender: FighterActor, dt: number): void {
@@ -1865,12 +1955,13 @@ export class ArenaEngine {
     const pStm = Math.round(this.player.stamina / 4) * 4;
     const parryReady = this.player.stamina >= 20;
     const armorBroken = this.player.armorBroken;
+    const cloakRemaining = Number(this.player.cloakTimer.toFixed(1));
     const timer = Math.ceil(this.matchTimeRemaining);
     const replayPct =
       this.replayFrames.length > 0
         ? Math.round((this.replayIndex / this.replayFrames.length) * 100)
         : 0;
-    const key = `${pHp}|${this.player.maxHp}|${oHp}|${this.opponent.maxHp}|${pStm}|${parryReady}|${armorBroken}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.stratum.name}|${this.replayPlaying}|${replayPct}`;
+    const key = `${pHp}|${this.player.maxHp}|${oHp}|${this.opponent.maxHp}|${pStm}|${parryReady}|${armorBroken}|${this.player.cloakEquipped}|${this.player.cloakUsed}|${cloakRemaining}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.stratum.name}|${this.replayPlaying}|${replayPct}`;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
 
@@ -1880,6 +1971,9 @@ export class ArenaEngine {
       playerStamina: Math.round(this.player.stamina),
       playerParryReady: parryReady,
       playerArmorBroken: armorBroken,
+      playerHasCloak: this.player.cloakEquipped,
+      playerCloakUsed: this.player.cloakUsed,
+      playerCloakRemaining: cloakRemaining,
       opponentHp: oHp,
       opponentMaxHp: this.opponent.maxHp,
       opponentStamina: Math.round(this.opponent.stamina),
@@ -1901,16 +1995,26 @@ export class ArenaEngine {
   }
 
   private updateCamera(dt: number, isTitle: boolean): void {
-    const midX = (this.player.x + this.opponent.x) * 0.5;
-    const midY = (this.player.y + this.opponent.y) * 0.5 - 95;
-    const spanX = Math.abs(this.player.x - this.opponent.x);
-    const spanY = Math.abs(this.player.y - this.opponent.y);
+    const oppCloaked =
+      !isTitle &&
+      this.phase === 'playing' &&
+      !this.replayPlaying &&
+      this.opponent.cloakTimer > 0;
+
+    const midX = oppCloaked ? this.player.x : (this.player.x + this.opponent.x) * 0.5;
+    const midY = oppCloaked
+      ? this.player.y - 95
+      : (this.player.y + this.opponent.y) * 0.5 - 95;
+    const spanX = oppCloaked ? 220 : Math.abs(this.player.x - this.opponent.x);
+    const spanY = oppCloaked ? 120 : Math.abs(this.player.y - this.opponent.y);
 
     const targetX = isTitle ? midX * 0.45 - 150 : midX * 0.62;
     const minCamY = this.stratum.mapLayout.ceilingY + 120;
     const targetY = isTitle ? -70 : clamp(midY, minCamY, -85);
     const targetZoom = isTitle
       ? 0.92
+      : oppCloaked
+      ? 1.02
       : clamp(1.16 - spanX / 1550 - spanY / 900, 0.66, 1.12);
 
     this.camX += (targetX - this.camX) * Math.min(1, 7 * dt);
@@ -1938,6 +2042,11 @@ export class ArenaEngine {
       headgear: a.headgear,
       backGear: a.backGear,
       aura: a.aura,
+      armorSkin: a.armorSkin,
+      hairStyle: a.hairStyle,
+      faceGear: a.faceGear,
+      pet: a.pet,
+      weaponFx: a.weaponFx,
       armorId: a.armorId,
       armorBroken: a.armorBroken,
       cyberTier: a.cyberTier,
@@ -2135,15 +2244,23 @@ export class ArenaEngine {
     this.renderPortals(ctx);
     this.renderHealPickups(ctx);
 
-    drawArticulatedFighter(ctx, oSnap, {
-      showTag: this.phase === 'playing' && !this.replayPlaying,
-      tagText: oSnap.handle,
-      timeSec: this.animClock,
-    });
+    const oppHidden =
+      this.phase === 'playing' && !this.replayPlaying && this.opponent.cloakTimer > 0;
+    const playerStealth =
+      this.phase === 'playing' && !this.replayPlaying && this.player.cloakTimer > 0;
+
+    if (!oppHidden) {
+      drawArticulatedFighter(ctx, oSnap, {
+        showTag: this.phase === 'playing' && !this.replayPlaying,
+        tagText: oSnap.handle,
+        timeSec: this.animClock,
+      });
+    }
     drawArticulatedFighter(ctx, pSnap, {
-      showTag: this.phase === 'playing' && !this.replayPlaying,
+      showTag: this.phase === 'playing' && !this.replayPlaying && !playerStealth,
       tagText: 'YOU',
       timeSec: this.animClock,
+      isStealthOwner: playerStealth,
     });
 
     this.renderParticles(ctx);
@@ -2306,7 +2423,7 @@ export class ArenaEngine {
         ctx.lineTo(w, y);
       }
       ctx.stroke();
-    } else {
+    } else if (sid === 7) {
       // Stratum 7: The Apex Throne — golden solar sanctum halo & sovereign monolith columns
       const halo = ctx.createRadialGradient(w * 0.5, h * 0.4, 10, w * 0.5, h * 0.4, w * 0.45);
       halo.addColorStop(0, 'rgba(251, 191, 36, 0.2)');
@@ -2328,6 +2445,110 @@ export class ArenaEngine {
         ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
         ctx.fillRect(gx - 20, 0, 40, 12);
         ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
+      }
+    } else if (sid === 8) {
+      // Stratum 8: The Plasma Reactor — pulsing emerald turbine rings & containment ducts
+      const reactorGlow = ctx.createRadialGradient(w * 0.5, h * 0.52, 20, w * 0.5, h * 0.52, w * 0.5);
+      reactorGlow.addColorStop(0, 'rgba(52, 211, 153, 0.18)');
+      reactorGlow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = reactorGlow;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.14)';
+      ctx.lineWidth = 3;
+      for (const r of [95, 170, 255]) {
+        ctx.beginPath();
+        ctx.arc(w * 0.5 + parallaxX * 0.5, h * 0.5, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.05)';
+      for (let i = -3; i <= 3; i++) {
+        const px = w * 0.5 + i * 240 + parallaxX;
+        ctx.fillRect(px - 14, 0, 28, h);
+      }
+    } else if (sid === 9) {
+      // Stratum 9: Cryo Containment Vault — vertical crystal spires & frost lattice
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.055)';
+      for (let i = -4; i <= 4; i++) {
+        const cx = w * 0.5 + i * 190 + parallaxX * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(cx - 32, h);
+        ctx.lineTo(cx, h * 0.14 + (Math.abs(i) % 2) * 55);
+        ctx.lineTo(cx + 32, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.15)';
+      ctx.lineWidth = 1.5;
+      for (let y = parallaxY; y < h; y += 90) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+    } else if (sid === 10) {
+      // Stratum 10: Void Capacitor — deep violet starfield & rotating diamond field rings
+      ctx.fillStyle = 'rgba(216, 180, 254, 0.42)';
+      for (let i = 0; i < 46; i++) {
+        const sx = ((i * 173 + parallaxX * 0.45) % w + w) % w;
+        const sy = ((i * 97 + parallaxY * 0.5) % h + h) % h;
+        ctx.fillRect(sx, sy, (i % 2) + 1.5, (i % 2) + 1.5);
+      }
+      ctx.save();
+      ctx.translate(w * 0.5 + parallaxX * 0.45, h * 0.46);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.18)';
+      ctx.lineWidth = 2;
+      for (const s of [130, 220, 310]) {
+        ctx.rotate(this.animClock * 0.12);
+        ctx.strokeRect(-s * 0.7, -s * 0.7, s * 1.4, s * 1.4);
+      }
+      ctx.restore();
+    } else if (sid === 11) {
+      // Stratum 11: Crimson Bastion — fortress buttresses & sweeping crimson scanner beams
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.05)';
+      for (let i = -3; i <= 3; i++) {
+        const bx = w * 0.5 + i * 220 + parallaxX;
+        ctx.fillRect(bx - 24, 0, 48, h);
+      }
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.2)';
+      ctx.lineWidth = 2;
+      for (let i = -2; i <= 2; i++) {
+        const bx = w * 0.5 + i * 260 + parallaxX * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, 0);
+        ctx.lineTo(bx + (i % 2 === 0 ? 110 : -110), h);
+        ctx.stroke();
+      }
+    } else {
+      // Stratum 12: Celestial Summit — radiant twin golden halos, starfield & grand sanctum pillars
+      const grandHalo = ctx.createRadialGradient(w * 0.5, h * 0.36, 15, w * 0.5, h * 0.36, w * 0.54);
+      grandHalo.addColorStop(0, 'rgba(253, 224, 71, 0.26)');
+      grandHalo.addColorStop(0.5, 'rgba(251, 191, 36, 0.08)');
+      grandHalo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = grandHalo;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.45)';
+      for (let i = 0; i < 40; i++) {
+        const sx = ((i * 211 + parallaxX * 0.35) % w + w) % w;
+        const sy = ((i * 131 + parallaxY * 0.4) % h + h) % h;
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+
+      ctx.strokeStyle = `${accent}3B`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(w * 0.5 + parallaxX * 0.4, h * 0.36, 165, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(w * 0.5 + parallaxX * 0.4, h * 0.36, 250, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.07)';
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        const gx = w * 0.5 + i * 215 + parallaxX;
+        ctx.fillRect(gx - 22, 0, 44, h);
       }
     }
 

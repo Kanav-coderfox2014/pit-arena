@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { OVERLORD_HANDLE, RIG_DEFINITIONS } from '../game/constants';
+import { OVERLORD_HANDLE, RIG_DEFINITIONS, STRATA } from '../game/constants';
 import { getStratum } from '../game/rules';
 import type { PlayerSaveData } from '../game/types';
 import { VolumeControl } from './VolumeControl';
@@ -163,9 +163,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </svg>
 
           <p className="text-sm md:text-base text-slate-300 leading-relaxed mb-6 max-w-md">
-            Climb seven vertical strata from the Rust Pit to the Immortal 100.
+            Climb {STRATA.length} vertical strata from the Rust Pit to the Celestial Summit.
             Tune your cybernetic rig, duel players or friends 1v1, and claim
-            your place on the Apex Throne.
+            your place on the Overlord Throne.
           </p>
 
           {hasUnresolvedRivalry && save.pendingRivalry && (
@@ -233,7 +233,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onClick={onOpenSpire}
                 className="px-4 py-2.5 bg-[#161B25]/95 hover:bg-[#1E2533] border border-white/15 text-slate-200 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap"
               >
-                The Spire ({save.currentStratum}/7)
+                The Spire ({save.currentStratum}/{STRATA.length})
               </button>
 
               <button
@@ -381,7 +381,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 PORTALS &amp; MULTI-FLOOR MAPS
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Higher Spire strata add up to 4 vertical floors and glowing Warp Portals. Walk or leap into any portal to teleport across upper catwalks and dodge corners.
+                Higher Spire strata add up to 5 vertical floors and glowing Warp Portals. Walk or leap into any portal to teleport across upper catwalks and dodge corners.
               </p>
             </div>
             <div className="bg-[#131720] border border-white/10 rounded-md p-4 space-y-1.5">

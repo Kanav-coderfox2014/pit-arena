@@ -37,7 +37,7 @@ interface SocialModalProps {
   onRemoveFriend: (playerId: string) => void;
   onChallengeFriend: (playerId: string, handle: string, stratumId?: number) => void;
   onRespondInvite: (inviteId: string, accepted: boolean) => void;
-  onOpenArmoryForGift: () => void;
+  onOpenArmoryForGift: (friendPlayerId: string) => void;
   onLaunchFightUrl: (ghost: RivalFighter) => void;
 }
 
@@ -204,7 +204,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenArmoryForGift}
+            onClick={() => onOpenArmoryForGift(friend.playerId)}
             className="px-2.5 py-1.5 bg-[#161B25] hover:bg-[#1E2533] border border-white/15 text-xs font-semibold text-sky-300 rounded cursor-pointer whitespace-nowrap"
           >
             Gift
@@ -548,7 +548,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
                   <button
                     type="button"
                     onClick={() => setSelectedArenaId(0)}
@@ -560,7 +560,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                   >
                     <div className="text-xs font-bold">Random Arena</div>
                     <div className="text-[10px] font-mono-tabular text-slate-400">
-                      Auto-pick 1–7
+                      Auto-pick 1–{STRATA.length}
                     </div>
                   </button>
 
@@ -586,7 +586,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                             className="text-[10px] font-mono-tabular font-bold"
                             style={{ color: s.accentHex }}
                           >
-                            0{s.id} · {s.mapLayout.heightTiers}F
+                            {String(s.id).padStart(2, '0')} · {s.mapLayout.heightTiers}F
                           </span>
                           {isSaved && (
                             <span className="text-[9px] font-mono-tabular text-amber-300 font-bold">
@@ -628,9 +628,14 @@ export const SocialModal: React.FC<SocialModalProps> = ({
               {/* Online Players Directory */}
               {otherOnlinePlayers.length > 0 && (
                 <div className="space-y-2.5 pt-2 border-t border-white/10">
-                  <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-slate-300 font-semibold">
-                    Online Fighters Right Now ({otherOnlinePlayers.length})
-                  </h3>
+                  <div>
+                    <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-slate-300 font-semibold">
+                      Online Fighters Right Now ({otherOnlinePlayers.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Real players currently connected to Iron Spire in other tabs or devices. Click 1v1 Me to send them a live duel request.
+                    </p>
+                  </div>
                   <div className="space-y-2">
                     {otherOnlinePlayers.map((p) => (
                       <div

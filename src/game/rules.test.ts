@@ -5,6 +5,7 @@ import {
   BOSS_CONTRACT_REQUIRED_WINS,
   CUSTOM_CHROMA_COST,
   DEFAULT_SAVE_DATA,
+  INVISIBILITY_CLOAK_COST,
   RIG_DEFINITIONS,
   STRATA,
 } from './constants';
@@ -12,6 +13,8 @@ import {
   applyMatchOutcome,
   applyReceivedGift,
   blendHeuristics,
+  calculateBossEmeraldReward,
+  calculateGiftCartTotal,
   calculateMatchReward,
   cashOutPocket,
   computeDerivedRigStats,
@@ -19,6 +22,7 @@ import {
   deductCredsForGift,
   encodeChallengeDNA,
   ensurePlayerIdentity,
+  equipGiftedItem,
   extractChallengeToken,
   getGiftCatalogItem,
   isSelfChallengeGhost,
@@ -32,7 +36,9 @@ import {
   unlockOrEquipAccessory,
   unlockOrEquipArmor,
   unlockOrEquipColor,
+  unlockOrEquipEmeraldItem,
   unlockOrEquipRig,
+  unlockOrToggleInvisibilityCloak,
   upsertFriend,
 } from './rules';
 
@@ -436,23 +442,159 @@ test('Self-challenge ghost detector catches matching playerId or friendCode with
   assert.equal(isSelfChallengeGhost(me, friendGhost), false);
 });
 
-test('Saved arenas toggle cleanly and random arena picker returns valid 1..7 strata', () => {
+test('Saved arenas toggle cleanly and random arena picker returns valid 1..12 strata', () => {
   let save = { ...DEFAULT_SAVE_DATA };
   save = toggleSavedArena(save, 4);
   assert.deepEqual(save.savedArenas, [4]);
-  save = toggleSavedArena(save, 7);
-  assert.deepEqual(save.savedArenas, [4, 7]);
+  save = toggleSavedArena(save, 12);
+  assert.deepEqual(save.savedArenas, [4, 12]);
   save = toggleSavedArena(save, 4);
-  assert.deepEqual(save.savedArenas, [7]);
+  assert.deepEqual(save.savedArenas, [12]);
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     const id = pickRandomArenaId(3);
-    assert.ok(id >= 1 && id <= 7);
+    assert.ok(id >= 1 && id <= STRATA.length);
     assert.notEqual(id, 3);
   }
 
-  const opp = pickDisguisedOnlineOpponent(4, []);
+  const opp = pickDisguisedOnlineOpponent(9, []);
+  assert.equal(opp.stratumId, 9);
   assert.ok(Boolean(opp.friendCode && opp.friendCode.startsWith('IRON-')));
   assert.ok(Boolean(opp.playerId && opp.playerId.startsWith('plr_')));
 });
+
+test('The Spire defines 12 progressive strata with valid platforms, portals, and summit boss rank', () => {
+  assert.equal(STRATA.length, 12);
+  assert.ok(STRATA[11].mapLayout.heightTiers >= 5);
+  assert.ok(STRATA[11].mapLayout.platforms.length > STRATA[0].mapLayout.platforms.length);
+
+  for (let idx = 0; idx < STRATA.length; idx++) {
+    const s = STRATA[idx];
+    assert.equal(s.id, idx + 1);
+    const portalIds = new Set(s.mapLayout.portals.map((p) => p.id));
+    for (const p of s.mapLayout.portals) {
+      assert.ok(portalIds.has(p.targetPortalId), `Portal ${p.id} target missing in Stratum ${s.id}`);
+    }
+  }
+
+  // Boss ascension from Stratum 7 -> 8 and 11 -> 12 -> Rank #1
+  const s7Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 7 }, { forceBoss: true });
+  const asc8 = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 7, highestStratum: 7, bossContractWins: 2 },
+    { won: true, opponent: s7Boss, koMethod: 'strike', matchHeuristics: {} }
+  );
+  assert.equal(asc8.nextSave.currentStratum, 8);
+  assert.equal(asc8.nextSave.highestStratum, 8);
+
+  const s12Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 12 }, { forceBoss: true });
+  assert.equal(s12Boss.rankPosition, 1);
+  const summitWin = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 12, highestStratum: 12, spireRank: 200 },
+    { won: true, opponent: s12Boss, koMethod: 'parry_counter', matchHeuristics: {} }
+  );
+  assert.equal(summitWin.nextSave.currentStratum, 12);
+  assert.equal(summitWin.nextSave.spireRank, 1);
+});
+
+test('Multi-item gift cart sums costs cleanly and equipGiftedItem unlocks & equips gifts', () => {
+  const bundle = calculateGiftCartTotal([
+    { category: 'armor', itemId: 'scrap_vest' },
+    { category: 'head', itemId: 'horned_helm' },
+    { category: 'chassis_color', itemId: '#93C5FD' },
+    { category: 'armor', itemId: 'none' }, // invalid/free ignored
+  ]);
+  assert.equal(bundle.validItems.length, 3);
+  assert.equal(
+    bundle.totalCost,
+    (getGiftCatalogItem('armor', 'scrap_vest')?.cost ?? 0) +
+      (getGiftCatalogItem('head', 'horned_helm')?.cost ?? 0) +
+      (getGiftCatalogItem('chassis_color', '#93C5FD')?.cost ?? 0)
+  );
+
+  let recipient = { ...DEFAULT_SAVE_DATA };
+  recipient = equipGiftedItem(recipient, {
+    category: 'armor',
+    itemId: 'titanium_aegis',
+  });
+  assert.equal(recipient.armorId, 'titanium_aegis');
+  assert.ok(recipient.unlockedArmors.includes('titanium_aegis'));
+
+  recipient = equipGiftedItem(recipient, {
+    category: 'accent_color',
+    itemId: '#F43F5E',
+  });
+  assert.equal(recipient.appearance.accentColor, '#F43F5E');
+  assert.ok(recipient.unlockedColors.includes('accent:#F43F5E'));
+});
+
+test('Spire Boss wins award Emeralds while regular fights do not, and Emerald Vault items + Cloak enforce cost', () => {
+  const rival = pickStratumOpponent(DEFAULT_SAVE_DATA);
+  const regularWin = applyMatchOutcome(DEFAULT_SAVE_DATA, {
+    won: true,
+    opponent: rival,
+    koMethod: 'strike',
+    matchHeuristics: {},
+  });
+  assert.equal(regularWin.emeraldsEarned, 0);
+  assert.equal(regularWin.nextSave.emeralds, 0);
+
+  const boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 4 }, { forceBoss: true });
+  const bossWin = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 4, highestStratum: 4 },
+    { won: true, opponent: boss, koMethod: 'kick', matchHeuristics: {} }
+  );
+  const expectedEm = calculateBossEmeraldReward(4);
+  assert.equal(bossWin.emeraldsEarned, expectedEm);
+  assert.equal(bossWin.nextSave.emeralds, expectedEm);
+  assert.ok(calculateBossEmeraldReward(12) > calculateBossEmeraldReward(1));
+
+  // Cannot buy expensive items without Emeralds
+  const failSkin = unlockOrEquipEmeraldItem(DEFAULT_SAVE_DATA, 'armorSkin', 'neon_splatter');
+  assert.equal(failSkin.ok, false);
+  const failCloak = unlockOrToggleInvisibilityCloak(DEFAULT_SAVE_DATA);
+  assert.equal(failCloak.ok, false);
+
+  // Rich with Emeralds can unlock & equip spray-painted armor skin, hair, face, back, pet, weaponFx, and Cloak
+  let rich = { ...DEFAULT_SAVE_DATA, emeralds: 600 };
+  rich = unlockOrEquipEmeraldItem(rich, 'armorSkin', 'neon_splatter').nextSave;
+  rich = unlockOrEquipEmeraldItem(rich, 'hair', 'apex_spikes').nextSave;
+  rich = unlockOrEquipEmeraldItem(rich, 'face', 'oni_half_mask').nextSave;
+  rich = unlockOrEquipEmeraldItem(rich, 'back', 'katana_rig').nextSave;
+  rich = unlockOrEquipEmeraldItem(rich, 'pet', 'cyber_raven').nextSave;
+  rich = unlockOrEquipEmeraldItem(rich, 'weaponFx', 'emerald_slash').nextSave;
+  const cloakRes = unlockOrToggleInvisibilityCloak(rich);
+  assert.equal(cloakRes.ok, true);
+  rich = cloakRes.nextSave;
+
+  assert.equal(rich.appearance.armorSkin, 'neon_splatter');
+  assert.equal(rich.appearance.hairStyle, 'apex_spikes');
+  assert.equal(rich.appearance.faceGear, 'oni_half_mask');
+  assert.equal(rich.appearance.backGear, 'katana_rig');
+  assert.equal(rich.appearance.pet, 'cyber_raven');
+  assert.equal(rich.appearance.weaponFx, 'emerald_slash');
+  assert.equal(rich.hasInvisibilityCloak, true);
+  assert.equal(rich.cloakEquipped, true);
+  assert.equal(
+    rich.emeralds,
+    600 - 30 - 25 - 45 - 50 - 70 - 40 - INVISIBILITY_CLOAK_COST
+  );
+
+  // Toggle cloak off & on cleanly for free
+  const toggledOff = unlockOrToggleInvisibilityCloak(rich);
+  assert.equal(toggledOff.ok, true);
+  assert.equal(toggledOff.nextSave.cloakEquipped, false);
+  assert.equal(toggledOff.nextSave.emeralds, rich.emeralds);
+
+  // Round-trip Emerald cosmetics in ChallengeDNA
+  const decoded = decodeChallengeDNA(encodeChallengeDNA(rich));
+  assert.ok(decoded !== null);
+  assert.equal(decoded!.appearance?.armorSkin, 'neon_splatter');
+  assert.equal(decoded!.appearance?.hairStyle, 'apex_spikes');
+  assert.equal(decoded!.appearance?.faceGear, 'oni_half_mask');
+  assert.equal(decoded!.appearance?.backGear, 'katana_rig');
+  assert.equal(decoded!.appearance?.pet, 'cyber_raven');
+  assert.equal(decoded!.appearance?.weaponFx, 'emerald_slash');
+});
+
+
 

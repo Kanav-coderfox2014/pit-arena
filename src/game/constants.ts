@@ -1,14 +1,19 @@
 import type {
   ArmorDefinition,
   ArmorId,
+  ArmorSkinId,
   AuraId,
   BackAccessoryId,
+  FaceAccessoryId,
   FighterAppearance,
+  HairStyleId,
   HeadAccessoryId,
+  PetId,
   PlayerSaveData,
   RigId,
   RivalFighter,
   StratumDefinition,
+  WeaponFxId,
 } from './types.ts';
 
 export const BOSS_CONTRACT_REQUIRED_WINS = 3;
@@ -17,6 +22,8 @@ export const OVERLORD_HANDLE = 'VEX_PRIME';
 export const OVERLORD_TITLE = 'Reigning Apex Overlord';
 
 export const CUSTOM_CHROMA_COST = 1200;
+export const INVISIBILITY_CLOAK_COST = 200;
+export const INVISIBILITY_CLOAK_DURATION = 5.0;
 
 export interface ColorPreset {
   name: string;
@@ -68,6 +75,62 @@ export const BACK_ACCESSORIES: AccessoryOption<BackAccessoryId>[] = [
   { id: 'spiked_mantle', name: 'Pauldron Mantle', cost: 320, description: 'Heavy forged shoulder cape.' },
   { id: 'plasma_thrusters', name: 'Twin Thrusters', cost: 620, description: 'Back-mounted exhaust pods.' },
   { id: 'jet_wings', name: 'Blade Wings', cost: 980, description: 'Swept titanium wing blades.' },
+];
+
+export const EMERALD_BACK_ACCESSORIES: (AccessoryOption<BackAccessoryId> & { emeraldCost: number })[] = [
+  { id: 'katana_rig', name: 'Dual Cyber Katanas', cost: 0, emeraldCost: 50, description: 'Crossed twin mono-edge blades strapped across your back.' },
+  { id: 'holo_banner', name: 'Spire Holo Banner', cost: 0, emeraldCost: 70, description: 'Floating neon syndicate war standard pulsing behind shoulders.' },
+  { id: 'spider_arms', name: 'Mecha Spider Limbs', cost: 0, emeraldCost: 95, description: 'Articulated quad servo arms unfolding from the spine rig.' },
+  { id: 'seraph_wings', name: 'Void Seraph Wings', cost: 0, emeraldCost: 130, description: 'Radiant multi-blade energy wings forged for Spire conquerors.' },
+];
+
+export interface ArmorSkinOption {
+  id: ArmorSkinId;
+  name: string;
+  emeraldCost: number;
+  swatchHex: string;
+  secondaryHex: string;
+  description: string;
+}
+
+export const ARMOR_SKIN_OPTIONS: ArmorSkinOption[] = [
+  { id: 'none', name: 'Factory Finish', emeraldCost: 0, swatchHex: '#64748B', secondaryHex: '#94A3B8', description: 'Clean unpainted armor metal.' },
+  { id: 'neon_splatter', name: 'Neon Splatter Paint', emeraldCost: 30, swatchHex: '#06B6D4', secondaryHex: '#EC4899', description: 'Spray-painted cyan & magenta street splatters across plates.' },
+  { id: 'hazard_tag', name: 'Hazard Stencil Paint', emeraldCost: 45, swatchHex: '#F59E0B', secondaryHex: '#111827', description: 'Spray-stenciled caution stripes & industrial warning tags.' },
+  { id: 'cyber_camo', name: 'Urban Cyber Camo', emeraldCost: 65, swatchHex: '#10B981', secondaryHex: '#0F172A', description: 'Matte tactical emerald & slate spray camo patches.' },
+  { id: 'molten_graffiti', name: 'Molten Graffiti Tag', emeraldCost: 90, swatchHex: '#FB923C', secondaryHex: '#FDE047', description: 'Wildstyle fiery orange & gold spray streaks over armor.' },
+  { id: 'chromatic_stencil', name: 'Prismatic Drip Tag', emeraldCost: 120, swatchHex: '#A855F7', secondaryHex: '#34D399', description: 'Multi-layer iridescent emerald & violet spray paint.' },
+];
+
+export const HAIR_ACCESSORIES: (AccessoryOption<HairStyleId> & { emeraldCost: number })[] = [
+  { id: 'none', name: 'No Hair', cost: 0, emeraldCost: 0, description: 'Clean helmet dome.' },
+  { id: 'apex_spikes', name: 'Apex Spikes', cost: 0, emeraldCost: 25, description: 'Swept razor-spiked warrior hair tinted with your core energy.' },
+  { id: 'twin_braids', name: 'Neon Twin Tails', cost: 0, emeraldCost: 40, description: 'Flowing dual kinetic cyber-braids trailing every dash.' },
+  { id: 'samurai_topknot', name: 'Ronin Topknot', cost: 0, emeraldCost: 55, description: 'High-bound Spire duelist topknot & trailing tail.' },
+  { id: 'flame_mane', name: 'Solar Flame Mane', cost: 0, emeraldCost: 80, description: 'Wild multi-layered crest mane crackling over the helmet.' },
+];
+
+export const FACE_ACCESSORIES: (AccessoryOption<FaceAccessoryId> & { emeraldCost: number })[] = [
+  { id: 'none', name: 'Bare Visor', cost: 0, emeraldCost: 0, description: 'Standard exposed visor slit.' },
+  { id: 'tactical_shades', name: 'Cyber Visor Shades', cost: 0, emeraldCost: 25, description: 'Sharp angled neon combat shades over visor.' },
+  { id: 'oni_half_mask', name: 'Oni Fang Mask', cost: 0, emeraldCost: 45, description: 'Armored lower-jaw Oni mask with glowing fangs.' },
+  { id: 'fang_respirator', name: 'Apex Respirator', cost: 0, emeraldCost: 65, description: 'Dual-filter pressurized combat respirator.' },
+  { id: 'holo_scouter', name: 'Holo Target Scouter', cost: 0, emeraldCost: 85, description: 'Floating holographic rangefinder reticle lens.' },
+];
+
+export const PET_ACCESSORIES: (AccessoryOption<PetId> & { emeraldCost: number })[] = [
+  { id: 'none', name: 'No Companion', cost: 0, emeraldCost: 0, description: 'Enter the cage solo.' },
+  { id: 'repair_bot', name: 'Mini Repair Bot', cost: 0, emeraldCost: 45, description: 'Hovering round micro-drone with thruster & scanner eye.' },
+  { id: 'cyber_raven', name: 'Cyber Raven', cost: 0, emeraldCost: 70, description: 'Sleek flapping metallic raven hovering behind your shoulder.' },
+  { id: 'spark_wisp', name: 'Emerald Spark Wisp', cost: 0, emeraldCost: 95, description: 'Orbiting plasma wisp ringed by rotating Spire runes.' },
+  { id: 'mecha_drake', name: 'Mini Mecha Drake', cost: 0, emeraldCost: 140, description: 'Armored miniature dragon drone breathing core embers.' },
+];
+
+export const WEAPON_FX_ACCESSORIES: (AccessoryOption<WeaponFxId> & { emeraldCost: number })[] = [
+  { id: 'none', name: 'Standard Gauntlets', cost: 0, emeraldCost: 0, description: 'Default metallic impact arcs.' },
+  { id: 'emerald_slash', name: 'Emerald Plasma Edge', cost: 0, emeraldCost: 40, description: 'Radiant emerald kinetic arc on every strike and kick.' },
+  { id: 'void_lightning', name: 'Void Arc Gauntlets', cost: 0, emeraldCost: 75, description: 'Crackling violet voltage coils around fists & boots.' },
+  { id: 'solar_flare', name: 'Solar Nova Rings', cost: 0, emeraldCost: 110, description: 'Blazing golden solar halo rings around strike limbs.' },
 ];
 
 export const AURA_ACCESSORIES: AccessoryOption<AuraId>[] = [
@@ -608,6 +671,233 @@ export const STRATA: StratumDefinition[] = [
       ],
     },
   },
+  {
+    id: 8,
+    name: 'The Plasma Reactor',
+    subtitle: 'Stratum 8 · 4-Tier Reactor Core',
+    slotCapLabel: '50 Slots + 1 Boss',
+    slotCapNumber: 50,
+    hazard: 'steam_vents',
+    hazardLabel: 'Plasma Vent Plumes · 4-Tier Core',
+    accentHex: '#34D399',
+    floorHex: '#182924',
+    bgTopHex: '#060E0C',
+    bgBottomHex: '#10221C',
+    baseStake: 650,
+    bossName: '@Reactor_Warden',
+    bossTitle: 'Core Regulator',
+    bossRig: 'warden',
+    bossHeuristic: {
+      aggression: 0.85,
+      jumpRate: 0.54,
+      kickRatio: 0.56,
+      parryReflex: 0.72,
+      dashFrequency: 0.68,
+      matchesSampled: 132,
+    },
+    mapLayout: {
+      ceilingY: -590,
+      heightTiers: 4,
+      platforms: [
+        { x: -255, y: -115, halfW: 84, tier: 1 },
+        { x: 255, y: -115, halfW: 84, tier: 1 },
+        { x: -135, y: -230, halfW: 80, tier: 2 },
+        { x: 135, y: -230, halfW: 80, tier: 2 },
+        { x: -280, y: -345, halfW: 78, tier: 3 },
+        { x: 280, y: -345, halfW: 78, tier: 3 },
+        { x: 0, y: -455, halfW: 118, tier: 4, label: 'TURBINE CROWN' },
+      ],
+      portals: [
+        { id: 's8-l', x: -385, y: -44, targetPortalId: 's8-top', colorHex: '#34D399', label: 'CORE' },
+        { id: 's8-r', x: 385, y: -44, targetPortalId: 's8-top', colorHex: '#34D399', label: 'CORE' },
+        { id: 's8-top', x: 0, y: -499, targetPortalId: 's8-l', colorHex: '#FBBF24', label: 'VENT' },
+      ],
+    },
+  },
+  {
+    id: 9,
+    name: 'Cryo Containment Vault',
+    subtitle: 'Stratum 9 · 4-Tier Sub-Zero Silo',
+    slotCapLabel: '35 Slots + 1 Boss',
+    slotCapNumber: 35,
+    hazard: 'neon_ice',
+    hazardLabel: 'Sub-Zero Ice Decks · Cross Portals',
+    accentHex: '#67E8F9',
+    floorHex: '#162A34',
+    bgTopHex: '#050C12',
+    bgBottomHex: '#0E202B',
+    baseStake: 800,
+    bossName: '@Frost_Arbiter',
+    bossTitle: 'Zero-Kelvin Blade',
+    bossRig: 'acrobat',
+    bossHeuristic: {
+      aggression: 0.86,
+      jumpRate: 0.68,
+      kickRatio: 0.48,
+      parryReflex: 0.74,
+      dashFrequency: 0.82,
+      matchesSampled: 145,
+    },
+    mapLayout: {
+      ceilingY: -610,
+      heightTiers: 4,
+      platforms: [
+        { x: -275, y: -118, halfW: 82, tier: 1 },
+        { x: 275, y: -118, halfW: 82, tier: 1 },
+        { x: 0, y: -235, halfW: 92, tier: 2, label: 'ICE BRIDGE' },
+        { x: -245, y: -350, halfW: 84, tier: 3 },
+        { x: 245, y: -350, halfW: 84, tier: 3 },
+        { x: -115, y: -465, halfW: 78, tier: 4 },
+        { x: 115, y: -465, halfW: 78, tier: 4 },
+      ],
+      portals: [
+        { id: 's9-bl', x: -395, y: -44, targetPortalId: 's9-mr', colorHex: '#67E8F9', label: 'EAST' },
+        { id: 's9-br', x: 395, y: -44, targetPortalId: 's9-ml', colorHex: '#67E8F9', label: 'WEST' },
+        { id: 's9-ml', x: -245, y: -394, targetPortalId: 's9-br', colorHex: '#38BDF8', label: 'DROP' },
+        { id: 's9-mr', x: 245, y: -394, targetPortalId: 's9-bl', colorHex: '#38BDF8', label: 'DROP' },
+      ],
+    },
+  },
+  {
+    id: 10,
+    name: 'Void Capacitor',
+    subtitle: 'Stratum 10 · 5-Tier Orbital Array',
+    slotCapLabel: '20 Slots + 1 Boss',
+    slotCapNumber: 20,
+    hazard: 'low_gravity',
+    hazardLabel: '0.58x Void-G · 5 Elevation Tiers',
+    accentHex: '#A78BFA',
+    floorHex: '#201B33',
+    bgTopHex: '#070510',
+    bgBottomHex: '#151029',
+    baseStake: 1000,
+    bossName: '@Null_Seraph',
+    bossTitle: 'Orbital Phantom',
+    bossRig: 'phantom',
+    bossHeuristic: {
+      aggression: 0.87,
+      jumpRate: 0.78,
+      kickRatio: 0.5,
+      parryReflex: 0.76,
+      dashFrequency: 0.85,
+      matchesSampled: 160,
+    },
+    mapLayout: {
+      ceilingY: -680,
+      heightTiers: 5,
+      platforms: [
+        { x: -245, y: -115, halfW: 82, tier: 1 },
+        { x: 245, y: -115, halfW: 82, tier: 1 },
+        { x: -120, y: -230, halfW: 82, tier: 2 },
+        { x: 120, y: -230, halfW: 82, tier: 2 },
+        { x: -265, y: -345, halfW: 78, tier: 3 },
+        { x: 265, y: -345, halfW: 78, tier: 3 },
+        { x: 0, y: -460, halfW: 96, tier: 4, label: 'NULL NODE' },
+        { x: -185, y: -565, halfW: 74, tier: 5 },
+        { x: 185, y: -565, halfW: 74, tier: 5 },
+      ],
+      portals: [
+        { id: 's10-bl', x: -390, y: -44, targetPortalId: 's10-node', colorHex: '#A78BFA', label: 'NODE' },
+        { id: 's10-br', x: 390, y: -44, targetPortalId: 's10-node', colorHex: '#A78BFA', label: 'NODE' },
+        { id: 's10-node', x: 0, y: -504, targetPortalId: 's10-tl', colorHex: '#F472B6', label: 'APEX' },
+        { id: 's10-tl', x: -185, y: -609, targetPortalId: 's10-tr', colorHex: '#A78BFA', label: 'WARP' },
+        { id: 's10-tr', x: 185, y: -609, targetPortalId: 's10-tl', colorHex: '#A78BFA', label: 'WARP' },
+      ],
+    },
+  },
+  {
+    id: 11,
+    name: 'Crimson Bastion',
+    subtitle: 'Stratum 11 · 5-Tier Laser Citadel',
+    slotCapLabel: '10 Slots + 1 Boss',
+    slotCapNumber: 10,
+    hazard: 'laser_walls',
+    hazardLabel: 'Citadel Laser Walls · 5 Elevation Tiers',
+    accentHex: '#FB7185',
+    floorHex: '#2D171F',
+    bgTopHex: '#100509',
+    bgBottomHex: '#240D15',
+    baseStake: 1300,
+    bossName: '@Siege_Executioner',
+    bossTitle: 'Bastion Breaker',
+    bossRig: 'berserker',
+    bossHeuristic: {
+      aggression: 0.9,
+      jumpRate: 0.6,
+      kickRatio: 0.62,
+      parryReflex: 0.78,
+      dashFrequency: 0.8,
+      matchesSampled: 180,
+    },
+    mapLayout: {
+      ceilingY: -700,
+      heightTiers: 5,
+      platforms: [
+        { x: -255, y: -118, halfW: 84, tier: 1 },
+        { x: 255, y: -118, halfW: 84, tier: 1 },
+        { x: 0, y: -232, halfW: 96, tier: 2 },
+        { x: -230, y: -348, halfW: 82, tier: 3 },
+        { x: 230, y: -348, halfW: 82, tier: 3 },
+        { x: -115, y: -465, halfW: 78, tier: 4 },
+        { x: 115, y: -465, halfW: 78, tier: 4 },
+        { x: 0, y: -580, halfW: 115, tier: 5, label: 'BASTION CROWN' },
+      ],
+      portals: [
+        { id: 's11-l', x: -375, y: -44, targetPortalId: 's11-top', colorHex: '#FB7185', label: 'CROWN' },
+        { id: 's11-r', x: 375, y: -44, targetPortalId: 's11-top', colorHex: '#FB7185', label: 'CROWN' },
+        { id: 's11-top', x: 0, y: -624, targetPortalId: 's11-w', colorHex: '#FBBF24', label: 'FLANK' },
+        { id: 's11-w', x: -230, y: -392, targetPortalId: 's11-e', colorHex: '#FB7185', label: 'CROSS' },
+        { id: 's11-e', x: 230, y: -392, targetPortalId: 's11-w', colorHex: '#FB7185', label: 'CROSS' },
+      ],
+    },
+  },
+  {
+    id: 12,
+    name: 'Celestial Summit',
+    subtitle: 'Stratum 12 · 5-Tier Overlord Citadel',
+    slotCapLabel: '5 Slots + Grand Overlord',
+    slotCapNumber: 5,
+    hazard: 'apex_shock',
+    hazardLabel: 'Solar Shockwaves · 5-Tier Grand Summit',
+    accentHex: '#FDE047',
+    floorHex: '#2E2814',
+    bgTopHex: '#0B0904',
+    bgBottomHex: '#221C09',
+    baseStake: 1750,
+    bossName: '@SOLARIS_PRIME',
+    bossTitle: 'Grand Celestial Overlord',
+    bossRig: 'duelist',
+    bossHeuristic: {
+      aggression: 0.92,
+      jumpRate: 0.65,
+      kickRatio: 0.55,
+      parryReflex: 0.82,
+      dashFrequency: 0.86,
+      matchesSampled: 220,
+    },
+    mapLayout: {
+      ceilingY: -720,
+      heightTiers: 5,
+      platforms: [
+        { x: -275, y: -115, halfW: 85, tier: 1 },
+        { x: 275, y: -115, halfW: 85, tier: 1 },
+        { x: -145, y: -230, halfW: 84, tier: 2 },
+        { x: 145, y: -230, halfW: 84, tier: 2 },
+        { x: -275, y: -348, halfW: 78, tier: 3 },
+        { x: 275, y: -348, halfW: 78, tier: 3 },
+        { x: -135, y: -468, halfW: 80, tier: 4 },
+        { x: 135, y: -468, halfW: 80, tier: 4 },
+        { x: 0, y: -592, halfW: 128, tier: 5, label: 'CELESTIAL THRONE' },
+      ],
+      portals: [
+        { id: 's12-bl', x: -395, y: -44, targetPortalId: 's12-top', colorHex: '#FDE047', label: 'SUMMIT' },
+        { id: 's12-br', x: 395, y: -44, targetPortalId: 's12-top', colorHex: '#FDE047', label: 'SUMMIT' },
+        { id: 's12-top', x: 0, y: -636, targetPortalId: 's12-ml', colorHex: '#38BDF8', label: 'DROP' },
+        { id: 's12-ml', x: -275, y: -392, targetPortalId: 's12-mr', colorHex: '#FDE047', label: 'CROSS' },
+        { id: 's12-mr', x: 275, y: -392, targetPortalId: 's12-ml', colorHex: '#FDE047', label: 'CROSS' },
+      ],
+    },
+  },
 ];
 
 export const RIVAL_TEMPLATES: Omit<RivalFighter, 'stratumId' | 'rankPosition'>[] = [
@@ -775,6 +1065,11 @@ export const DEFAULT_APPEARANCE: FighterAppearance = {
   headgear: 'none',
   backGear: 'none',
   aura: 'none',
+  armorSkin: 'none',
+  hairStyle: 'none',
+  faceGear: 'none',
+  pet: 'none',
+  weaponFx: 'none',
 };
 
 export const DEFAULT_UNLOCKED_ACCESSORIES: string[] = [
@@ -836,6 +1131,7 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
   handle: 'ROOKIE_01',
   safeCreds: 120,
   pocketCreds: 0,
+  emeralds: 0,
   currentStreak: 0,
   bestStreak: 0,
   carriedHpRatio: 1,
@@ -856,6 +1152,15 @@ export const DEFAULT_SAVE_DATA: PlayerSaveData = {
   },
   appearance: DEFAULT_APPEARANCE,
   unlockedAccessories: DEFAULT_UNLOCKED_ACCESSORIES,
+  unlockedEmeraldItems: [
+    'armorSkin:none',
+    'hair:none',
+    'face:none',
+    'pet:none',
+    'weaponFx:none',
+  ],
+  hasInvisibilityCloak: false,
+  cloakEquipped: false,
   unlockedColors: DEFAULT_UNLOCKED_COLORS,
   savedArenas: [],
   friends: [],

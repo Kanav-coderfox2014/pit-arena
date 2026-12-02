@@ -1,6 +1,7 @@
 import {
   ACCENT_COLOR_PRESETS,
   ARMOR_DEFINITIONS,
+  ARMOR_SKIN_OPTIONS,
   AURA_ACCESSORIES,
   BACK_ACCESSORIES,
   BOSS_CONTRACT_REQUIRED_WINS,
@@ -9,29 +10,40 @@ import {
   DEFAULT_APPEARANCE,
   DISGUISED_ONLINE_HANDLES,
   DISGUISED_ONLINE_TITLES,
+  EMERALD_BACK_ACCESSORIES,
+  FACE_ACCESSORIES,
+  HAIR_ACCESSORIES,
   HEAD_ACCESSORIES,
+  INVISIBILITY_CLOAK_COST,
+  PET_ACCESSORIES,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
   STRATA,
+  WEAPON_FX_ACCESSORIES,
 } from './constants.ts';
 import type {
   ArmorId,
+  ArmorSkinId,
   AuraId,
   BackAccessoryId,
   ChallengeDNA,
   DerivedRigStats,
+  FaceAccessoryId,
   FighterAppearance,
   FriendEntry,
   GiftCategory,
   GiftPayload,
+  HairStyleId,
   HeadAccessoryId,
   HeuristicProfile,
+  PetId,
   PhysicsTuning,
   PlayerSaveData,
   RigId,
   RivalFighter,
   RivalryEvent,
   StratumDefinition,
+  WeaponFxId,
 } from './types.ts';
 
 export function clamp(val: number, min: number, max: number): number {
@@ -93,12 +105,15 @@ export function pickStratumOpponent(
       handle: stratum.bossName,
       title: stratum.bossTitle,
       stratumId: stratum.id,
-      rankPosition: stratum.id === 7 ? 1 : Math.max(101, (8 - stratum.id) * 650),
+      rankPosition:
+        stratum.id === STRATA.length
+          ? 1
+          : Math.max(101, (STRATA.length + 1 - stratum.id) * 420),
       rigId: stratum.bossRig,
       tuning: {
-        centerOfGravity: 50 + stratum.id * 4,
-        limbMass: 52 + stratum.id * 4,
-        dashImpulse: 55 + stratum.id * 4,
+        centerOfGravity: Math.min(95, 48 + stratum.id * 4),
+        limbMass: Math.min(95, 50 + stratum.id * 4),
+        dashImpulse: Math.min(95, 52 + stratum.id * 3),
       },
       heuristic: stratum.bossHeuristic,
       cyberLimbTier: stratum.id >= 6 ? 3 : stratum.id >= 3 ? 2 : 1,
@@ -106,14 +121,24 @@ export function pickStratumOpponent(
       trophyHeld: `${stratum.name} Seal`,
       accentColor: stratum.accentHex,
       appearance: {
-        chassisColor: stratum.id >= 6 ? '#FDE68A' : '#475569',
+        chassisColor: stratum.id >= 8 ? '#E2E8F0' : stratum.id >= 6 ? '#FDE68A' : '#475569',
         accentColor: stratum.accentHex,
-        headgear: stratum.id === 7 ? 'spire_crown' : stratum.id >= 4 ? 'samurai_crest' : 'horned_helm',
-        backGear: stratum.id >= 5 ? 'jet_wings' : stratum.id >= 3 ? 'plasma_thrusters' : 'spiked_mantle',
+        headgear:
+          stratum.id >= 10 || stratum.id === 7
+            ? 'spire_crown'
+            : stratum.id >= 4
+            ? 'samurai_crest'
+            : 'horned_helm',
+        backGear:
+          stratum.id >= 5
+            ? 'jet_wings'
+            : stratum.id >= 3
+            ? 'plasma_thrusters'
+            : 'spiked_mantle',
         aura: stratum.id >= 6 ? 'void_ring' : stratum.id >= 3 ? 'arc_static' : 'ember_sparks',
       },
       armorId:
-        stratum.id === 7
+        stratum.id >= 7
           ? 'sovereign_gold'
           : stratum.id >= 5
           ? 'obsidian_carapace'
@@ -175,6 +200,11 @@ export function calculateMatchReward(
   return Math.round(stratum.baseStake * mult * bossBonus);
 }
 
+export function calculateBossEmeraldReward(stratumId: number): number {
+  const s = clamp(Math.round(stratumId), 1, STRATA.length);
+  return 15 + s * 10 + (s === STRATA.length ? 25 : 0);
+}
+
 export function applyMatchOutcome(
   save: PlayerSaveData,
   params: {
@@ -186,6 +216,7 @@ export function applyMatchOutcome(
 ): {
   nextSave: PlayerSaveData;
   rewardEarned: number;
+  emeraldsEarned: number;
   ascendedToStratum: number | null;
   trophyWon: string | null;
   trophyLost: string | null;
@@ -201,6 +232,7 @@ export function applyMatchOutcome(
   };
 
   let rewardEarned = 0;
+  let emeraldsEarned = 0;
   let ascendedToStratum: number | null = null;
   let trophyWon: string | null = null;
   let trophyLost: string | null = null;
@@ -212,6 +244,10 @@ export function applyMatchOutcome(
       save.currentStreak,
       Boolean(opponent.isBoss)
     );
+    if (opponent.isBoss) {
+      emeraldsEarned = calculateBossEmeraldReward(save.currentStratum);
+      nextSave.emeralds = (nextSave.emeralds ?? 0) + emeraldsEarned;
+    }
     const nextStreak = save.currentStreak + 1;
     nextSave.pocketCreds += rewardEarned;
     nextSave.currentStreak = nextStreak;
@@ -243,14 +279,14 @@ export function applyMatchOutcome(
     // Climb Spire Rank
     const rankGain = opponent.isBoss ? 1400 : 180 + nextStreak * 65;
     nextSave.spireRank = Math.max(
-      opponent.isBoss && save.currentStratum === 7 ? 1 : 2,
+      opponent.isBoss && save.currentStratum === STRATA.length ? 1 : 2,
       save.spireRank - rankGain
     );
 
     // Boss Contract & Stratum Ascension
     if (opponent.isBoss) {
       nextSave.bossContractWins = 0;
-      if (save.currentStratum < 7) {
+      if (save.currentStratum < STRATA.length) {
         ascendedToStratum = save.currentStratum + 1;
         nextSave.currentStratum = ascendedToStratum;
         nextSave.highestStratum = Math.max(nextSave.highestStratum, ascendedToStratum);
@@ -305,6 +341,7 @@ export function applyMatchOutcome(
   return {
     nextSave,
     rewardEarned,
+    emeraldsEarned,
     ascendedToStratum,
     trophyWon,
     trophyLost,
@@ -532,6 +569,149 @@ export function unlockCustomChroma(save: PlayerSaveData): {
   };
 }
 
+export type EmeraldItemCategory =
+  | 'armorSkin'
+  | 'hair'
+  | 'face'
+  | 'back'
+  | 'pet'
+  | 'weaponFx';
+
+export function unlockOrEquipEmeraldItem(
+  save: PlayerSaveData,
+  category: EmeraldItemCategory,
+  id: string
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  let cost = 0;
+  let found = false;
+
+  if (category === 'armorSkin') {
+    const item = ARMOR_SKIN_OPTIONS.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  } else if (category === 'hair') {
+    const item = HAIR_ACCESSORIES.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  } else if (category === 'face') {
+    const item = FACE_ACCESSORIES.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  } else if (category === 'back') {
+    const item = EMERALD_BACK_ACCESSORIES.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  } else if (category === 'pet') {
+    const item = PET_ACCESSORIES.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  } else if (category === 'weaponFx') {
+    const item = WEAPON_FX_ACCESSORIES.find((x) => x.id === id);
+    if (item) {
+      cost = item.emeraldCost;
+      found = true;
+    }
+  }
+
+  if (!found) {
+    return { ok: false, nextSave: save, reason: 'Unknown Emerald item' };
+  }
+
+  const unlockedEmeraldItems = Array.isArray(save.unlockedEmeraldItems)
+    ? save.unlockedEmeraldItems
+    : [];
+  const key = `${category}:${id}`;
+  const alreadyUnlocked =
+    cost === 0 ||
+    unlockedEmeraldItems.includes(key) ||
+    (category === 'back' && save.unlockedAccessories.includes(`back:${id}`));
+
+  const nextAppearance: FighterAppearance = { ...save.appearance };
+  if (category === 'armorSkin') nextAppearance.armorSkin = id as ArmorSkinId;
+  if (category === 'hair') nextAppearance.hairStyle = id as HairStyleId;
+  if (category === 'face') nextAppearance.faceGear = id as FaceAccessoryId;
+  if (category === 'back') nextAppearance.backGear = id as BackAccessoryId;
+  if (category === 'pet') nextAppearance.pet = id as PetId;
+  if (category === 'weaponFx') nextAppearance.weaponFx = id as WeaponFxId;
+
+  if (alreadyUnlocked) {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedEmeraldItems: unlockedEmeraldItems.includes(key)
+          ? unlockedEmeraldItems
+          : [...unlockedEmeraldItems, key],
+        appearance: nextAppearance,
+      },
+    };
+  }
+
+  if ((save.emeralds ?? 0) < cost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${cost} Emeralds (Defeat Spire Bosses)`,
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      emeralds: (save.emeralds ?? 0) - cost,
+      unlockedEmeraldItems: [...unlockedEmeraldItems, key],
+      unlockedAccessories:
+        category === 'back' && !save.unlockedAccessories.includes(`back:${id}`)
+          ? [...save.unlockedAccessories, `back:${id}`]
+          : save.unlockedAccessories,
+      appearance: nextAppearance,
+    },
+  };
+}
+
+export function unlockOrToggleInvisibilityCloak(save: PlayerSaveData): {
+  ok: boolean;
+  nextSave: PlayerSaveData;
+  reason?: string;
+} {
+  if (save.hasInvisibilityCloak) {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        cloakEquipped: !save.cloakEquipped,
+      },
+    };
+  }
+  if ((save.emeralds ?? 0) < INVISIBILITY_CLOAK_COST) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${INVISIBILITY_CLOAK_COST} Emeralds`,
+    };
+  }
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      emeralds: (save.emeralds ?? 0) - INVISIBILITY_CLOAK_COST,
+      hasInvisibilityCloak: true,
+      cloakEquipped: true,
+    },
+  };
+}
+
 export function blendHeuristics(
   current: HeuristicProfile,
   sample: Partial<HeuristicProfile>
@@ -619,6 +799,13 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
       save.appearance.backGear,
       save.appearance.aura,
     ],
+    em: [
+      save.appearance.armorSkin ?? 'none',
+      save.appearance.hairStyle ?? 'none',
+      save.appearance.faceGear ?? 'none',
+      save.appearance.pet ?? 'none',
+      save.appearance.weaponFx ?? 'none',
+    ],
     ar: save.armorId,
     fc: save.friendCode || undefined,
     pid: save.playerId || undefined,
@@ -663,7 +850,7 @@ export function decodeChallengeDNA(encodedOrUrl: string): RivalFighter | null {
     if (!dna || typeof dna.h !== 'string' || !(dna.r in RIG_DEFINITIONS)) {
       return null;
     }
-    const stratumId = clamp(Number(dna.s) || 1, 1, 7);
+    const stratumId = clamp(Number(dna.s) || 1, 1, STRATA.length);
     const appearance: FighterAppearance = dna.ap
       ? {
           chassisColor: typeof dna.ap[0] === 'string' ? dna.ap[0] : DEFAULT_APPEARANCE.chassisColor,
@@ -671,6 +858,11 @@ export function decodeChallengeDNA(encodedOrUrl: string): RivalFighter | null {
           headgear: dna.ap[2] ?? 'none',
           backGear: dna.ap[3] ?? 'none',
           aura: dna.ap[4] ?? 'none',
+          armorSkin: dna.em?.[0] ?? 'none',
+          hairStyle: dna.em?.[1] ?? 'none',
+          faceGear: dna.em?.[2] ?? 'none',
+          pet: dna.em?.[3] ?? 'none',
+          weaponFx: dna.em?.[4] ?? 'none',
         }
       : {
           ...DEFAULT_APPEARANCE,
@@ -875,6 +1067,100 @@ export function applyReceivedGift(
   return save;
 }
 
+export function calculateGiftCartTotal(
+  items: { category: GiftCategory; itemId: string }[]
+): {
+  totalCost: number;
+  validItems: { category: GiftCategory; itemId: string; itemName: string; cost: number }[];
+} {
+  let totalCost = 0;
+  const validItems: {
+    category: GiftCategory;
+    itemId: string;
+    itemName: string;
+    cost: number;
+  }[] = [];
+
+  for (const entry of items) {
+    const resolved = getGiftCatalogItem(entry.category, entry.itemId);
+    if (!resolved) continue;
+    totalCost += resolved.cost;
+    validItems.push({
+      category: entry.category,
+      itemId: entry.itemId,
+      itemName: resolved.itemName,
+      cost: resolved.cost,
+    });
+  }
+  return { totalCost, validItems };
+}
+
+export function equipGiftedItem(
+  save: PlayerSaveData,
+  gift: Pick<GiftPayload, 'category' | 'itemId'>
+): PlayerSaveData {
+  let updated = applyReceivedGift(save, {
+    id: 'tmp',
+    fromPlayerId: 'tmp',
+    fromHandle: 'tmp',
+    fromFriendCode: 'tmp',
+    toPlayerId: save.playerId,
+    category: gift.category,
+    itemId: gift.itemId,
+    itemName: 'tmp',
+    cost: 1,
+    createdAt: 0,
+  });
+
+  if (gift.category === 'armor') {
+    const armorId = gift.itemId as ArmorId;
+    if (armorId in ARMOR_DEFINITIONS) {
+      updated = { ...updated, armorId };
+    }
+  } else if (gift.category === 'head') {
+    updated = {
+      ...updated,
+      appearance: {
+        ...updated.appearance,
+        headgear: gift.itemId as HeadAccessoryId,
+      },
+    };
+  } else if (gift.category === 'back') {
+    updated = {
+      ...updated,
+      appearance: {
+        ...updated.appearance,
+        backGear: gift.itemId as BackAccessoryId,
+      },
+    };
+  } else if (gift.category === 'aura') {
+    updated = {
+      ...updated,
+      appearance: {
+        ...updated.appearance,
+        aura: gift.itemId as AuraId,
+      },
+    };
+  } else if (gift.category === 'chassis_color') {
+    updated = {
+      ...updated,
+      appearance: {
+        ...updated.appearance,
+        chassisColor: gift.itemId.toUpperCase(),
+      },
+    };
+  } else if (gift.category === 'accent_color') {
+    updated = {
+      ...updated,
+      appearance: {
+        ...updated.appearance,
+        accentColor: gift.itemId.toUpperCase(),
+      },
+    };
+  }
+  return updated;
+}
+
 export function pickRandomArenaId(excludeStratumId?: number): number {
   const candidates = STRATA.map((s) => s.id).filter((id) => id !== excludeStratumId);
   const pool = candidates.length > 0 ? candidates : STRATA.map((s) => s.id);
@@ -927,7 +1213,7 @@ export function pickDisguisedOnlineOpponent(
   const title =
     DISGUISED_ONLINE_TITLES[Math.floor(Math.random() * DISGUISED_ONLINE_TITLES.length)];
 
-  const scale = 0.72 + (clamp(stratumId, 1, 7) - 1) * 0.055;
+  const scale = 0.72 + (clamp(stratumId, 1, STRATA.length) - 1) * 0.045;
   const oppCode = `IRON-${generateRandomCode(4)}`;
   const oppPlayerId = `plr_opp_${Date.now().toString(36)}_${generateRandomCode(5).toLowerCase()}`;
 
@@ -937,7 +1223,7 @@ export function pickDisguisedOnlineOpponent(
     friendCode: oppCode,
     handle: `@${rawHandle}`,
     title,
-    stratumId: clamp(stratumId, 1, 7),
+    stratumId: clamp(stratumId, 1, STRATA.length),
     rankPosition: Math.max(120, Math.round(24000 - stratumId * 2800 + (Math.random() - 0.5) * 1800)),
     rigId,
     tuning: {

@@ -18,6 +18,7 @@ import type {
   ArmorId,
   AuraId,
   BackAccessoryId,
+  GiftCartItem,
   GiftCategory,
   HeadAccessoryId,
   PhysicsTuning,
@@ -28,6 +29,8 @@ import { copyTextReliable } from '../utils/clipboard';
 
 interface ArmoryModalProps {
   save: PlayerSaveData;
+  initialTab?: 'chassis' | 'armor' | 'appearance';
+  initialGiftRecipientId?: string;
   onClose: () => void;
   onSelectOrUnlockRig: (rigId: RigId) => void;
   onSelectOrUnlockArmor: (armorId: ArmorId) => void;
@@ -40,12 +43,10 @@ interface ArmoryModalProps {
     category: 'head' | 'back' | 'aura',
     id: HeadAccessoryId | BackAccessoryId | AuraId
   ) => void;
-  onGiftItem: (
+  onGiftBundle: (
     toPlayerId: string,
-    category: GiftCategory,
-    itemId: string,
-    cost: number
-  ) => Promise<{ ok: boolean; reason?: string }>;
+    items: GiftCartItem[]
+  ) => Promise<{ ok: boolean; sentCount?: number; reason?: string }>;
   onOpenFriends: () => void;
 }
 
@@ -77,6 +78,8 @@ const PREVIEW_POSES: { id: FighterActionKind; label: string }[] = [
 
 export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   save,
+  initialTab = 'chassis',
+  initialGiftRecipientId,
   onClose,
   onSelectOrUnlockRig,
   onSelectOrUnlockArmor,
@@ -86,24 +89,59 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onSelectOrUnlockColor,
   onUnlockCustomChroma,
   onSelectOrUnlockAccessory,
-  onGiftItem,
+  onGiftBundle,
   onOpenFriends,
 }) => {
-  const [activeTab, setActiveTab] = useState<'chassis' | 'armor' | 'appearance'>('chassis');
+  const [activeTab, setActiveTab] = useState<'chassis' | 'armor' | 'appearance'>(initialTab);
   const [previewPose, setPreviewPose] = useState<FighterActionKind>('idle');
   const [previewArmorBroken, setPreviewArmorBroken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [handleInput, setHandleInput] = useState(save.handle);
-  const [pendingGift, setPendingGift] = useState<{
-    category: GiftCategory;
-    itemId: string;
-    itemName: string;
-    cost: number;
-  } | null>(null);
+  const [giftCart, setGiftCart] = useState<GiftCartItem[]>([]);
+  const [giftRecipientId, setGiftRecipientId] = useState<string>(
+    initialGiftRecipientId || save.friends[0]?.playerId || ''
+  );
   const [giftSending, setGiftSending] = useState(false);
   const [giftBanner, setGiftBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const customChromaUnlocked = save.unlockedColors.includes('custom:chroma');
+
+  const cartItemKey = (category: GiftCategory, itemId: string) =>
+    `${category}:${itemId.toUpperCase()}`;
+
+  const isInGiftCart = (category: GiftCategory, itemId: string) =>
+    giftCart.some(
+      (item) =>
+        item.category === category &&
+        item.itemId.toUpperCase() === itemId.toUpperCase()
+    );
+
+  const toggleGiftCartItem = (item: GiftCartItem) => {
+    setGiftBanner(null);
+    setGiftCart((prev) => {
+      const exists = prev.some(
+        (entry) =>
+          entry.category === item.category &&
+          entry.itemId.toUpperCase() === item.itemId.toUpperCase()
+      );
+      if (exists) {
+        return prev.filter(
+          (entry) =>
+            !(
+              entry.category === item.category &&
+              entry.itemId.toUpperCase() === item.itemId.toUpperCase()
+            )
+        );
+      }
+      return [...prev, item];
+    });
+  };
+
+  const giftTotalCost = giftCart.reduce((sum, item) => sum + item.cost, 0);
+  const selectedRecipient =
+    save.friends.find((f) => f.playerId === giftRecipientId) ??
+    save.friends[0] ??
+    null;
 
   const derived = computeDerivedRigStats(
     save.rigId,
@@ -196,27 +234,24 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
     setTimeout(() => setCopiedUrl(false), 2200);
   };
 
-  const handleConfirmGift = async (friendId: string, friendHandle: string) => {
-    if (!pendingGift || giftSending) return;
+  const handleSendGiftBundle = async () => {
+    if (!selectedRecipient || giftCart.length === 0 || giftSending) return;
     setGiftSending(true);
-    const res = await onGiftItem(
-      friendId,
-      pendingGift.category,
-      pendingGift.itemId,
-      pendingGift.cost
-    );
+    const itemsToSend = [...giftCart];
+    const res = await onGiftBundle(selectedRecipient.playerId, itemsToSend);
     setGiftSending(false);
     if (res.ok) {
+      const count = res.sentCount ?? itemsToSend.length;
       setGiftBanner({
         ok: true,
-        text: `Sent ${pendingGift.itemName} to ${friendHandle} (-${pendingGift.cost} Creds)!`,
+        text: `Sent ${count} gift${count === 1 ? '' : 's'} to ${selectedRecipient.handle} (-${giftTotalCost} Creds)!`,
       });
-      setPendingGift(null);
-      setTimeout(() => setGiftBanner(null), 3500);
+      setGiftCart([]);
+      setTimeout(() => setGiftBanner(null), 4000);
     } else {
       setGiftBanner({
         ok: false,
-        text: res.reason ?? 'Could not send gift.',
+        text: res.reason ?? 'Could not send gift bundle.',
       });
     }
   };
@@ -279,25 +314,30 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   {item.description}
                 </div>
               </button>
-              {item.cost > 0 && (
-                <button
-                  type="button"
-                  disabled={!canAfford}
-                  aria-label={`Gift ${item.name} (${item.cost} Creds)`}
-                  onClick={() => {
-                    setGiftBanner(null);
-                    setPendingGift({
-                      category,
-                      itemId: item.id,
-                      itemName: item.name,
-                      cost: item.cost,
-                    });
-                  }}
-                  className="px-2.5 border-l border-white/10 bg-[#131720] hover:bg-sky-500/20 text-[11px] font-mono-tabular font-bold text-sky-300 disabled:text-slate-600 disabled:hover:bg-[#131720] cursor-pointer disabled:cursor-not-allowed shrink-0"
-                >
-                  Gift
-                </button>
-              )}
+              {item.cost > 0 && (() => {
+                const inBag = isInGiftCart(category, item.id);
+                return (
+                  <button
+                    type="button"
+                    aria-label={`${inBag ? 'Remove' : 'Add'} ${item.name} (${item.cost} Creds) gift`}
+                    onClick={() =>
+                      toggleGiftCartItem({
+                        category,
+                        itemId: item.id,
+                        itemName: item.name,
+                        cost: item.cost,
+                      })
+                    }
+                    className={`px-2.5 border-l border-white/10 text-[11px] font-mono-tabular font-bold cursor-pointer shrink-0 transition-colors ${
+                      inBag
+                        ? 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
+                        : 'bg-[#131720] text-sky-300 hover:bg-sky-500/20'
+                    }`}
+                  >
+                    {inBag ? 'In Bag ✓' : '+ Gift'}
+                  </button>
+                );
+              })()}
             </div>
           );
         })}
@@ -384,6 +424,14 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             }`}
           >
             {giftBanner.text}
+          </div>
+        )}
+
+        {initialGiftRecipientId && selectedRecipient && (activeTab === 'armor' || activeTab === 'appearance') && (
+          <div className="px-6 py-2 bg-sky-500/10 border-b border-sky-400/20 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Gifting to <strong className="text-amber-300">{selectedRecipient.handle}</strong> — click <strong className="font-mono-tabular">+ Gift</strong> across Armor Shop &amp; Appearance &amp; Gear to add items below.
+            </span>
           </div>
         )}
 
@@ -800,26 +848,32 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                         </p>
                       </button>
 
-                      {armor.cost > 0 && (
-                        <button
-                          type="button"
-                          disabled={!canAfford}
-                          aria-label={`Gift ${armor.name} (${armor.cost} Creds)`}
-                          onClick={() => {
-                            setGiftBanner(null);
-                            setPendingGift({
-                              category: 'armor',
-                              itemId: id,
-                              itemName: armor.name,
-                              cost: armor.cost,
-                            });
-                          }}
-                          className="px-3.5 border-l border-white/10 bg-[#131720] hover:bg-sky-500/20 text-xs font-mono-tabular font-bold text-sky-300 disabled:text-slate-600 disabled:hover:bg-[#131720] cursor-pointer disabled:cursor-not-allowed shrink-0 flex flex-col items-center justify-center"
-                        >
-                          <span>Gift</span>
-                          <span className="text-[10px] text-slate-400">{armor.cost}</span>
-                        </button>
-                      )}
+                      {armor.cost > 0 && (() => {
+                        const inBag = isInGiftCart('armor', id);
+                        return (
+                          <button
+                            type="button"
+                            aria-label={`${inBag ? 'Remove' : 'Add'} ${armor.name} (${armor.cost} Creds) gift`}
+                            onClick={() =>
+                              toggleGiftCartItem({
+                                category: 'armor',
+                                itemId: id,
+                                itemName: armor.name,
+                                cost: armor.cost,
+                                swatchHex: armor.primaryHex,
+                              })
+                            }
+                            className={`px-3.5 border-l border-white/10 text-xs font-mono-tabular font-bold cursor-pointer shrink-0 flex flex-col items-center justify-center transition-colors ${
+                              inBag
+                                ? 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
+                                : 'bg-[#131720] text-sky-300 hover:bg-sky-500/20'
+                            }`}
+                          >
+                            <span>{inBag ? 'In Bag ✓' : '+ Gift'}</span>
+                            <span className="text-[10px] text-slate-300">{armor.cost}</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -913,25 +967,32 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                             )}
                           </span>
                         </button>
-                        {preset.cost > 0 && (
-                          <button
-                            type="button"
-                            disabled={!canAfford}
-                            aria-label={`Gift chassis color ${preset.name} (${preset.cost} Creds)`}
-                            onClick={() => {
-                              setGiftBanner(null);
-                              setPendingGift({
-                                category: 'chassis_color',
-                                itemId: preset.hex.toUpperCase(),
-                                itemName: `${preset.name} Chassis Paint`,
-                                cost: preset.cost,
-                              });
-                            }}
-                            className="px-1.5 border-l border-white/10 bg-[#0B0D11] hover:bg-sky-500/20 text-[10px] font-mono-tabular font-bold text-sky-300 disabled:text-slate-600 cursor-pointer disabled:cursor-not-allowed shrink-0"
-                          >
-                            Gift
-                          </button>
-                        )}
+                        {preset.cost > 0 && (() => {
+                          const normHex = preset.hex.toUpperCase();
+                          const inBag = isInGiftCart('chassis_color', normHex);
+                          return (
+                            <button
+                              type="button"
+                              aria-label={`${inBag ? 'Remove' : 'Add'} chassis color ${preset.name} (${preset.cost} Creds) gift`}
+                              onClick={() =>
+                                toggleGiftCartItem({
+                                  category: 'chassis_color',
+                                  itemId: normHex,
+                                  itemName: `Chassis: ${preset.name}`,
+                                  cost: preset.cost,
+                                  swatchHex: normHex,
+                                })
+                              }
+                              className={`px-2 border-l border-white/10 text-[10px] font-mono-tabular font-bold cursor-pointer shrink-0 transition-colors ${
+                                inBag
+                                  ? 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
+                                  : 'bg-[#0B0D11] text-sky-300 hover:bg-sky-500/20'
+                              }`}
+                            >
+                              {inBag ? 'Bag ✓' : '+ Gift'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -993,25 +1054,32 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                             )}
                           </span>
                         </button>
-                        {preset.cost > 0 && (
-                          <button
-                            type="button"
-                            disabled={!canAfford}
-                            aria-label={`Gift accent color ${preset.name} (${preset.cost} Creds)`}
-                            onClick={() => {
-                              setGiftBanner(null);
-                              setPendingGift({
-                                category: 'accent_color',
-                                itemId: preset.hex.toUpperCase(),
-                                itemName: `${preset.name} Energy Core`,
-                                cost: preset.cost,
-                              });
-                            }}
-                            className="px-1.5 border-l border-white/10 bg-[#0B0D11] hover:bg-sky-500/20 text-[10px] font-mono-tabular font-bold text-sky-300 disabled:text-slate-600 cursor-pointer disabled:cursor-not-allowed shrink-0"
-                          >
-                            Gift
-                          </button>
-                        )}
+                        {preset.cost > 0 && (() => {
+                          const normHex = preset.hex.toUpperCase();
+                          const inBag = isInGiftCart('accent_color', normHex);
+                          return (
+                            <button
+                              type="button"
+                              aria-label={`${inBag ? 'Remove' : 'Add'} accent color ${preset.name} (${preset.cost} Creds) gift`}
+                              onClick={() =>
+                                toggleGiftCartItem({
+                                  category: 'accent_color',
+                                  itemId: normHex,
+                                  itemName: `Energy Core: ${preset.name}`,
+                                  cost: preset.cost,
+                                  swatchHex: normHex,
+                                })
+                              }
+                              className={`px-2 border-l border-white/10 text-[10px] font-mono-tabular font-bold cursor-pointer shrink-0 transition-colors ${
+                                inBag
+                                  ? 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
+                                  : 'bg-[#0B0D11] text-sky-300 hover:bg-sky-500/20'
+                              }`}
+                            >
+                              {inBag ? 'Bag ✓' : '+ Gift'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -1083,73 +1151,118 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             </div>
           </div>
         )}
-      </div>
 
-      {/* Friend Picker Dialog for Gifting */}
-      {pendingGift && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#05070B]/85">
-          <div className="w-full max-w-md bg-[#131720] border border-sky-400/40 rounded-md p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-mono-tabular text-sky-400 font-bold">
-                  SEND GIFT TO FRIEND
-                </div>
-                <h3 className="font-display font-bold text-2xl text-slate-100">
-                  {pendingGift.itemName}
-                </h3>
-                <div className="text-xs font-mono-tabular text-slate-400">
-                  Cost: <span className="text-amber-400 font-bold">{pendingGift.cost} Creds</span> · Your Locker: {save.safeCreds} Creds
-                </div>
+        {/* Docked Multi-Item Gift Bag Footer (adds up below as you select items) */}
+        {(giftCart.length > 0 || ((activeTab === 'armor' || activeTab === 'appearance') && Boolean(initialGiftRecipientId))) && (
+          <div
+            data-testid="gift-bag-footer"
+            className="px-6 py-3.5 bg-[#0E1118] border-t border-sky-400/35 space-y-2.5 shrink-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-mono-tabular uppercase tracking-wider text-sky-300 font-bold">
+                  Gift Bag ({giftCart.length})
+                </span>
+                {save.friends.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={onOpenFriends}
+                    className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] text-[11px] font-bold rounded cursor-pointer"
+                  >
+                    + Add a Friend to Send Gifts
+                  </button>
+                ) : (
+                  <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                    <span>To:</span>
+                    <select
+                      aria-label="Gift Recipient"
+                      value={selectedRecipient?.playerId ?? ''}
+                      onChange={(e) => setGiftRecipientId(e.target.value)}
+                      className="bg-[#131720] border border-white/15 rounded px-2.5 py-1 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-sky-400"
+                    >
+                      {save.friends.map((friend) => (
+                        <option key={friend.playerId} value={friend.playerId}>
+                          {friend.handle} ({friend.friendCode})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => setPendingGift(null)}
-                className="px-2.5 py-1 bg-[#1C222E] hover:bg-[#252D3D] border border-white/15 text-xs text-slate-200 rounded cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
 
-            {save.friends.length === 0 ? (
-              <div className="bg-[#0B0D11] border border-white/10 rounded p-4 space-y-3 text-xs text-slate-300">
-                <p>You haven&apos;t added any friends yet. Add a friend first to send gifts.</p>
+              <div className="flex items-center gap-3 text-xs font-mono-tabular">
+                <span className="text-slate-400">
+                  Total:{' '}
+                  <strong
+                    className={
+                      giftTotalCost > save.safeCreds ? 'text-rose-400' : 'text-amber-400'
+                    }
+                  >
+                    {giftTotalCost} Creds
+                  </strong>
+                  {' · '}Locker: {save.safeCreds} Creds
+                </span>
+
+                {giftCart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setGiftCart([])}
+                    className="px-2.5 py-1 bg-[#161B25] hover:bg-[#1E2533] border border-white/15 text-[11px] text-slate-300 rounded cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => {
-                    setPendingGift(null);
-                    onOpenFriends();
-                  }}
-                  className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] font-bold rounded cursor-pointer"
+                  data-testid="send-gift-bundle-btn"
+                  disabled={
+                    !selectedRecipient ||
+                    giftCart.length === 0 ||
+                    giftSending ||
+                    save.safeCreds < giftTotalCost
+                  }
+                  onClick={handleSendGiftBundle}
+                  className="px-4 py-1.5 bg-sky-500 hover:bg-sky-400 disabled:bg-[#1C222E] disabled:text-slate-500 text-[#0B0D11] text-xs font-bold rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                 >
-                  Open Friends Roster
+                  {giftSending
+                    ? 'Sending...'
+                    : giftCart.length === 0
+                    ? 'Select Items Above'
+                    : save.safeCreds < giftTotalCost
+                    ? `Need ${giftTotalCost - save.safeCreds} More Creds`
+                    : `Send ${giftCart.length} Gift${giftCart.length === 1 ? '' : 's'} (${giftTotalCost} Creds)`}
                 </button>
               </div>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {save.friends.map((friend) => (
+            </div>
+
+            {giftCart.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                {giftCart.map((item) => (
                   <button
-                    key={friend.playerId}
+                    key={cartItemKey(item.category, item.itemId)}
                     type="button"
-                    disabled={giftSending || save.safeCreds < pendingGift.cost}
-                    onClick={() => handleConfirmGift(friend.playerId, friend.handle)}
-                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0B0D11] hover:bg-[#19202D] border border-white/10 hover:border-sky-400/50 rounded text-left cursor-pointer disabled:opacity-50"
+                    onClick={() => toggleGiftCartItem(item)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#131720] hover:bg-[#1E2533] border border-sky-400/30 rounded text-[11px] font-mono-tabular text-slate-100 cursor-pointer"
                   >
-                    <div>
-                      <div className="text-sm font-bold text-slate-100">{friend.handle}</div>
-                      <div className="text-[11px] font-mono-tabular text-slate-400">
-                        {friend.friendCode} · Rank #{friend.spireRank.toLocaleString()}
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-bold rounded">
-                      {giftSending ? 'Sending...' : 'Send Gift'}
+                    {item.swatchHex && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs border border-white/30"
+                        style={{ backgroundColor: item.swatchHex }}
+                      />
+                    )}
+                    <span>{item.itemName}</span>
+                    <span className="text-amber-400">{item.cost}</span>
+                    <span className="text-slate-400 ml-0.5" aria-label={`Remove ${item.itemName}`}>
+                      ×
                     </span>
                   </button>
                 ))}
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

@@ -1,9 +1,14 @@
 import { ARMOR_DEFINITIONS } from './constants';
 import type {
   ArmorId,
+  ArmorSkinId,
   AuraId,
   BackAccessoryId,
+  FaceAccessoryId,
+  HairStyleId,
   HeadAccessoryId,
+  PetId,
+  WeaponFxId,
 } from './types';
 
 export type FighterActionKind =
@@ -35,6 +40,12 @@ export interface RenderableFighterPose {
   aura: AuraId;
   armorId?: ArmorId;
   armorBroken?: boolean;
+  armorSkin?: ArmorSkinId;
+  hairStyle?: HairStyleId;
+  faceGear?: FaceAccessoryId;
+  pet?: PetId;
+  weaponFx?: WeaponFxId;
+  isStealthOwner?: boolean;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   isBoss: boolean;
@@ -56,8 +67,12 @@ export function drawArticulatedFighter(
   ctx.save();
   ctx.translate(f.x, f.y);
 
+  if (f.isStealthOwner) {
+    ctx.globalAlpha = 0.28;
+  }
+
   // Ground shadow
-  if (options.showShadow !== false) {
+  if (options.showShadow !== false && !f.isStealthOwner) {
     const shadowScale = clampVal(1 - Math.abs(f.y) / 360, 0.3, 1);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.beginPath();
@@ -174,7 +189,6 @@ export function drawArticulatedFighter(
       ctx.fillStyle = '#1E293B';
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
-      // Upper wing blade
       ctx.beginPath();
       ctx.moveTo(-3, shoulderY + 6);
       ctx.lineTo(-34, shoulderY - 18 + flutter * 0.4);
@@ -182,7 +196,6 @@ export function drawArticulatedFighter(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Lower wing blade
       ctx.beginPath();
       ctx.moveTo(-3, shoulderY + 12);
       ctx.lineTo(-28, shoulderY + 18 + flutter * 0.5);
@@ -190,6 +203,77 @@ export function drawArticulatedFighter(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (f.backGear === 'katana_rig') {
+      // Crossed twin cyber katanas behind torso
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#94A3B8';
+      ctx.beginPath();
+      ctx.moveTo(-20, shoulderY - 18);
+      ctx.lineTo(14, shoulderY + 28);
+      ctx.moveTo(-24, shoulderY + 24);
+      ctx.lineTo(12, shoulderY - 16);
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-20, shoulderY - 18);
+      ctx.lineTo(-14, shoulderY - 10);
+      ctx.moveTo(12, shoulderY - 16);
+      ctx.lineTo(7, shoulderY - 9);
+      ctx.stroke();
+    } else if (f.backGear === 'holo_banner') {
+      // Slanted neon Spire war standard
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, shoulderY + 14);
+      ctx.lineTo(-22, shoulderY - 34);
+      ctx.stroke();
+      ctx.fillStyle = `${accent}66`;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-22, shoulderY - 34);
+      ctx.lineTo(-42 + dragX * 0.4, shoulderY - 26 + flutter * 0.5);
+      ctx.lineTo(-38 + dragX * 0.5, shoulderY - 4 + flutter * 0.6);
+      ctx.lineTo(-17, shoulderY - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (f.backGear === 'spider_arms') {
+      // 4 articulated robotic servo arms
+      const wave = Math.sin(timeSec * 5) * 3;
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3.4;
+      const tips = [
+        [-28, shoulderY - 24 + wave],
+        [-34, shoulderY - 4 - wave],
+        [-32, shoulderY + 16 + wave],
+        [-22, shoulderY + 30 - wave],
+      ];
+      for (const [tx, ty] of tips) {
+        ctx.beginPath();
+        ctx.moveTo(-4, shoulderY + 10);
+        ctx.lineTo((tx - 4) * 0.55, ty - 8);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (f.backGear === 'seraph_wings') {
+      // Multi-feather radiant energy wings
+      const flap = Math.sin(timeSec * 4.5) * 4;
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = i % 2 === 0 ? `${accent}CC` : '#E2E8F0CC';
+        ctx.beginPath();
+        ctx.moveTo(-4, shoulderY + 6 + i * 3);
+        ctx.lineTo(-42 + i * 4, shoulderY - 26 + i * 12 + flap * (1 - i * 0.15));
+        ctx.lineTo(-24 + i * 3, shoulderY - 8 + i * 11);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   }
 
@@ -324,8 +408,85 @@ export function drawArticulatedFighter(
       ctx.fill();
     }
 
+    // Spray-Painted Armor Skin Layer (clipped cleanly inside cuirass!)
+    const skin = f.armorSkin ?? 'none';
+    if (skin !== 'none') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-9, shoulderY + 1);
+      ctx.lineTo(12, shoulderY + 1);
+      ctx.lineTo(9, hipY - 2);
+      ctx.lineTo(-7, hipY - 2);
+      ctx.closePath();
+      ctx.clip();
+
+      if (skin === 'neon_splatter') {
+        ctx.fillStyle = '#06B6D4';
+        ctx.beginPath();
+        ctx.arc(-4, shoulderY + 10, 6, 0, Math.PI * 2);
+        ctx.arc(8, hipY - 8, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#EC4899';
+        ctx.beginPath();
+        ctx.arc(6, shoulderY + 12, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(-2, shoulderY + 16, 2.5, 11);
+      } else if (skin === 'hazard_tag') {
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(-10, shoulderY + 1, 24, 30);
+        ctx.fillStyle = '#0F172A';
+        for (let sx = -18; sx < 20; sx += 7) {
+          ctx.beginPath();
+          ctx.moveTo(sx, shoulderY);
+          ctx.lineTo(sx + 4, shoulderY);
+          ctx.lineTo(sx - 6, hipY);
+          ctx.lineTo(sx - 10, hipY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (skin === 'cyber_camo') {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(-9, shoulderY + 1, 22, 28);
+        ctx.fillStyle = '#10B981';
+        ctx.fillRect(-7, shoulderY + 4, 8, 6);
+        ctx.fillRect(2, shoulderY + 13, 9, 7);
+        ctx.fillStyle = '#34D399';
+        ctx.fillRect(-5, shoulderY + 20, 7, 5);
+      } else if (skin === 'molten_graffiti') {
+        ctx.fillStyle = '#FB923C';
+        ctx.fillRect(-8, shoulderY + 3, 19, 5);
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.moveTo(-7, shoulderY + 18);
+        ctx.lineTo(10, shoulderY + 8);
+        ctx.lineTo(11, shoulderY + 14);
+        ctx.lineTo(-6, shoulderY + 24);
+        ctx.closePath();
+        ctx.fill();
+      } else if (skin === 'chromatic_stencil') {
+        ctx.fillStyle = '#A855F7';
+        ctx.beginPath();
+        ctx.arc(2, shoulderY + 12, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#34D399';
+        ctx.beginPath();
+        ctx.arc(-4, shoulderY + 21, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(4, shoulderY + 5, 6, 6);
+      }
+      ctx.restore();
+    }
+
     // Armored Shoulder Pauldron
-    ctx.fillStyle = armorDef.primaryHex;
+    ctx.fillStyle =
+      skin === 'hazard_tag'
+        ? '#F59E0B'
+        : skin === 'cyber_camo'
+        ? '#10B981'
+        : skin === 'chromatic_stencil'
+        ? '#A855F7'
+        : armorDef.primaryHex;
     ctx.strokeStyle = armorDef.trimHex;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -346,6 +507,21 @@ export function drawArticulatedFighter(
     ctx.lineTo(-2, shoulderY + 22);
     ctx.lineTo(5, hipY - 4);
     ctx.stroke();
+  } else if (armorId === 'none' && (f.armorSkin ?? 'none') !== 'none' && !f.hitFlash) {
+    // Spray paint stencil tag on bare torso frame as well
+    const skin = f.armorSkin ?? 'none';
+    ctx.fillStyle =
+      skin === 'neon_splatter'
+        ? '#06B6D4'
+        : skin === 'hazard_tag'
+        ? '#F59E0B'
+        : skin === 'cyber_camo'
+        ? '#10B981'
+        : skin === 'molten_graffiti'
+        ? '#FB923C'
+        : '#A855F7';
+    ctx.fillRect(-5, shoulderY + 12, 11, 5);
+    ctx.fillRect(-3, shoulderY + 20, 8, 4);
   }
 
   // Back Arm
@@ -379,6 +555,115 @@ export function drawArticulatedFighter(
       ctx.lineTo(5, shoulderY + 20);
     }
     ctx.stroke();
+  }
+
+  // Hair Styles (rendered over/behind crown before headgear crest)
+  const hairStyle = f.hairStyle ?? 'none';
+  if (!f.hitFlash && hairStyle !== 'none') {
+    const hairFlutter = Math.sin(timeSec * 7 + f.walkCycle) * 3;
+    const hairDrag = clampVal(-f.vx * 0.025 * f.facing, -12, 8);
+    if (hairStyle === 'apex_spikes') {
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(-6, shoulderY - 18);
+      ctx.lineTo(-16 + hairDrag * 0.4, shoulderY - 32);
+      ctx.lineTo(-3, shoulderY - 26);
+      ctx.lineTo(-4, shoulderY - 38);
+      ctx.lineTo(4, shoulderY - 27);
+      ctx.lineTo(13, shoulderY - 35);
+      ctx.lineTo(10, shoulderY - 22);
+      ctx.closePath();
+      ctx.fill();
+    } else if (hairStyle === 'twin_braids') {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-4, shoulderY - 21);
+      ctx.quadraticCurveTo(-18 + hairDrag, shoulderY - 18, -24 + hairDrag, shoulderY + 2 + hairFlutter);
+      ctx.moveTo(-2, shoulderY - 24);
+      ctx.quadraticCurveTo(-14 + hairDrag, shoulderY - 26, -20 + hairDrag, shoulderY - 8 - hairFlutter);
+      ctx.stroke();
+    } else if (hairStyle === 'samurai_topknot') {
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(0, shoulderY - 27, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-1, shoulderY - 28);
+      ctx.quadraticCurveTo(-12 + hairDrag * 0.5, shoulderY - 33, -19 + hairDrag, shoulderY - 21 + hairFlutter * 0.5);
+      ctx.stroke();
+    } else if (hairStyle === 'flame_mane') {
+      ctx.fillStyle = '#FB923C';
+      ctx.beginPath();
+      ctx.moveTo(-8, shoulderY - 14);
+      ctx.lineTo(-18 + hairDrag * 0.5, shoulderY - 31 + hairFlutter * 0.4);
+      ctx.lineTo(-6, shoulderY - 28);
+      ctx.lineTo(-2, shoulderY - 40);
+      ctx.lineTo(6, shoulderY - 29);
+      ctx.lineTo(14, shoulderY - 33);
+      ctx.lineTo(11, shoulderY - 21);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Face Accessories (rendered over visor/lower face)
+  const faceGear = f.faceGear ?? 'none';
+  if (!f.hitFlash && faceGear !== 'none') {
+    if (faceGear === 'tactical_shades') {
+      ctx.fillStyle = '#0EA5E9';
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(2, shoulderY - 20);
+      ctx.lineTo(15, shoulderY - 20);
+      ctx.lineTo(13, shoulderY - 13);
+      ctx.lineTo(4, shoulderY - 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (faceGear === 'oni_half_mask') {
+      ctx.fillStyle = '#991B1B';
+      ctx.strokeStyle = '#FCA5A5';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(2, shoulderY - 12);
+      ctx.lineTo(14, shoulderY - 12);
+      ctx.lineTo(11, shoulderY - 3);
+      ctx.lineTo(1, shoulderY - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(9, shoulderY - 12, 2.5, 4);
+      ctx.fillRect(12, shoulderY - 12, 2, 3.5);
+    } else if (faceGear === 'fang_respirator') {
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(3, shoulderY - 12, 11, 8);
+      ctx.strokeRect(3, shoulderY - 12, 11, 8);
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(10, shoulderY - 8, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (faceGear === 'holo_scouter') {
+      ctx.strokeStyle = '#34D399';
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.28)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(12, shoulderY - 16, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(12, shoulderY - 20);
+      ctx.lineTo(12, shoulderY - 12);
+      ctx.moveTo(8, shoulderY - 16);
+      ctx.lineTo(16, shoulderY - 16);
+      ctx.stroke();
+    }
   }
 
   // Headgear Accessories (or Boss/Overlord Crown)
@@ -431,8 +716,19 @@ export function drawArticulatedFighter(
     }
   }
 
-  // Front Striking Arm + Cybernetic Gauntlet
-  ctx.strokeStyle = f.cyberTier >= 1 ? accent : bodyColor;
+  // Weapon FX Color Override
+  const weaponFx = f.weaponFx ?? 'none';
+  const fxColor =
+    weaponFx === 'emerald_slash'
+      ? '#34D399'
+      : weaponFx === 'void_lightning'
+      ? '#A855F7'
+      : weaponFx === 'solar_flare'
+      ? '#FBBF24'
+      : accent;
+
+  // Front Striking Arm + Cybernetic Gauntlet + Weapon FX
+  ctx.strokeStyle = f.cyberTier >= 1 ? fxColor : bodyColor;
   ctx.lineWidth = 6.5;
   ctx.beginPath();
   ctx.moveTo(4, shoulderY + 3);
@@ -443,10 +739,18 @@ export function drawArticulatedFighter(
     ctx.lineTo(reachX, shoulderY + 2);
     ctx.stroke();
 
-    ctx.fillStyle = accent;
+    ctx.fillStyle = fxColor;
     ctx.beginPath();
     ctx.arc(reachX + 3, shoulderY + 2, 6 + f.cyberTier, 0, Math.PI * 2);
     ctx.fill();
+
+    if (weaponFx !== 'none') {
+      ctx.strokeStyle = fxColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(reachX + 3, shoulderY + 2, 13 + punchExt * 8, -0.9, 0.9);
+      ctx.stroke();
+    }
   } else if (isParry) {
     ctx.lineTo(16, shoulderY + 12);
     ctx.lineTo(18, shoulderY - 2);
@@ -462,17 +766,104 @@ export function drawArticulatedFighter(
     ctx.lineTo(20, shoulderY + 6);
     ctx.stroke();
 
-    if (f.cyberTier >= 1) {
-      ctx.fillStyle = accent;
+    if (f.cyberTier >= 1 || weaponFx !== 'none') {
+      ctx.fillStyle = fxColor;
       ctx.beginPath();
       ctx.arc(21, shoulderY + 5, 4.5 + f.cyberTier * 0.7, 0, Math.PI * 2);
       ctx.fill();
+      if (weaponFx !== 'none') {
+        ctx.strokeStyle = fxColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(21, shoulderY + 5, 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
+  }
+
+  // Companion Pet (floats near back shoulder in local facing space)
+  const pet = f.pet ?? 'none';
+  if (!f.hitFlash && pet !== 'none' && f.action !== 'ko') {
+    const px = -28;
+    const py = shoulderY - 28 + Math.sin(timeSec * 4.2) * 5;
+    ctx.save();
+    ctx.translate(px, py);
+    if (pet === 'repair_bot') {
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#34D399';
+      ctx.fillRect(2, -2, 4.5, 3);
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.moveTo(-3, 7);
+      ctx.lineTo(0, 13 + Math.sin(timeSec * 14) * 2);
+      ctx.lineTo(3, 7);
+      ctx.closePath();
+      ctx.fill();
+    } else if (pet === 'cyber_raven') {
+      const wing = Math.sin(timeSec * 9) * 5;
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-8, 1);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(9, -1);
+      ctx.lineTo(3, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-2, -1);
+      ctx.lineTo(-10, -8 + wing);
+      ctx.lineTo(2, -3);
+      ctx.stroke();
+      ctx.fillStyle = '#F43F5E';
+      ctx.fillRect(4, -2, 2.5, 2);
+    } else if (pet === 'spark_wisp') {
+      ctx.fillStyle = '#34D399';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#A7F3D0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 4.5, timeSec * 2.4, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (pet === 'mecha_drake') {
+      const flap = Math.sin(timeSec * 8) * 5;
+      ctx.fillStyle = '#B45309';
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-9, 3);
+      ctx.lineTo(-1, -4);
+      ctx.lineTo(10, -2);
+      ctx.lineTo(6, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Drake wings
+      ctx.beginPath();
+      ctx.moveTo(-2, -2);
+      ctx.lineTo(-11, -11 + flap);
+      ctx.lineTo(2, -4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#34D399';
+      ctx.fillRect(5, -2, 3, 2);
+    }
+    ctx.restore();
   }
 
   ctx.restore();
 
-  if (options.showTag) {
+  if (options.showTag && !f.isStealthOwner) {
     ctx.save();
     ctx.font = '700 10px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';

@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   DEFAULT_APPEARANCE,
   RIG_DEFINITIONS,
+  STRATA,
 } from '../src/game/constants.ts';
 import { getGiftCatalogItem } from '../src/game/rules.ts';
 import type {
@@ -115,7 +116,7 @@ export class SocialStore {
       handle: sanitizeHandle(input.handle),
       rigId: sanitizeRig(input.rigId),
       armorId: (input.armorId as ArmorId) || 'none',
-      stratumId: Math.max(1, Math.min(7, Math.round(Number(input.stratumId) || 1))),
+      stratumId: Math.max(1, Math.min(STRATA.length, Math.round(Number(input.stratumId) || 1))),
       spireRank: Math.max(1, Math.min(25000, Math.round(Number(input.spireRank) || 24800))),
       tuning: {
         centerOfGravity: Math.max(0, Math.min(100, Number(input.tuning?.centerOfGravity ?? 45))),
@@ -289,6 +290,54 @@ export class SocialStore {
     this.state.pendingGiftsByPlayer[recipient.playerId] = inbox;
     this.persist();
     return { ok: true, gift };
+  }
+
+  public createGiftBatch(params: {
+    fromPlayerId: string;
+    toPlayerId: string;
+    items: { category: GiftCategory; itemId: string }[];
+  }): { ok: boolean; gifts?: GiftPayload[]; reason?: string } {
+    const sender = this.state.profiles[params.fromPlayerId];
+    const recipient = this.state.profiles[params.toPlayerId];
+    if (!sender) {
+      return { ok: false, reason: 'Sender profile not synced yet.' };
+    }
+    if (!recipient) {
+      return { ok: false, reason: 'Recipient friend profile not found.' };
+    }
+    if (sender.playerId === recipient.playerId) {
+      return { ok: false, reason: 'Cannot gift items to yourself.' };
+    }
+    if (!Array.isArray(params.items) || params.items.length === 0) {
+      return { ok: false, reason: 'Select at least one gift item.' };
+    }
+
+    const now = Date.now();
+    const created: GiftPayload[] = [];
+    for (const entry of params.items.slice(0, 32)) {
+      const resolved = getGiftCatalogItem(entry.category, entry.itemId);
+      if (!resolved) {
+        return { ok: false, reason: 'One or more selected items cannot be gifted.' };
+      }
+      created.push({
+        id: `gift_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        fromPlayerId: sender.playerId,
+        fromHandle: sender.handle,
+        fromFriendCode: sender.friendCode,
+        toPlayerId: recipient.playerId,
+        category: entry.category,
+        itemId: entry.itemId,
+        itemName: resolved.itemName,
+        cost: resolved.cost,
+        createdAt: now,
+      });
+    }
+
+    const inbox = this.state.pendingGiftsByPlayer[recipient.playerId] ?? [];
+    inbox.push(...created);
+    this.state.pendingGiftsByPlayer[recipient.playerId] = inbox;
+    this.persist();
+    return { ok: true, gifts: created };
   }
 
   public getPendingGifts(playerId: string): GiftPayload[] {

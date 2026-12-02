@@ -1,5 +1,6 @@
 import type {
   FriendEntry,
+  GiftCartItem,
   GiftCategory,
   GiftPayload,
   IncomingDuelInvite,
@@ -305,6 +306,32 @@ export class OnlineClient {
         reason?: string;
       };
       return data;
+    } catch {
+      return { ok: false, reason: 'Could not reach server.' };
+    }
+  }
+
+  public async sendGiftBatch(params: {
+    save: PlayerSaveData;
+    toPlayerId: string;
+    items: Pick<GiftCartItem, 'category' | 'itemId'>[];
+  }): Promise<{ ok: boolean; gifts?: GiftPayload[]; reason?: string }> {
+    try {
+      const res = await fetch('/api/gifts/send-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fromPlayerId: params.save.playerId,
+          toPlayerId: params.toPlayerId,
+          items: params.items,
+          senderProfile: buildProfilePayload(params.save),
+        }),
+      });
+      return (await res.json()) as {
+        ok: boolean;
+        gifts?: GiftPayload[];
+        reason?: string;
+      };
     } catch {
       return { ok: false, reason: 'Could not reach server.' };
     }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArmoryModal } from './components/ArmoryModal';
+import { GiftRevealModal } from './components/GiftRevealModal';
 import { HudOverlay } from './components/HudOverlay';
 import { OutcomeModal } from './components/OutcomeModal';
 import { PauseModal } from './components/PauseModal';
@@ -17,10 +18,12 @@ import { ArenaEngine } from './game/engine';
 import {
   applyMatchOutcome,
   applyReceivedGift,
+  calculateGiftCartTotal,
   cashOutPocket,
   decodeChallengeDNA,
   deductCredsForGift,
   ensurePlayerIdentity,
+  equipGiftedItem,
   isSelfChallengeGhost,
   pickDisguisedOnlineOpponent,
   pickRandomArenaId,
@@ -41,7 +44,7 @@ import type {
   AuraId,
   BackAccessoryId,
   GamePhase,
-  GiftCategory,
+  GiftCartItem,
   GiftPayload,
   HeadAccessoryId,
   HudLiveState,
@@ -170,6 +173,10 @@ export default function App() {
   const [lastResult, setLastResult] = useState<MatchResultSnapshot | null>(null);
   const [showSpire, setShowSpire] = useState(false);
   const [showArmory, setShowArmory] = useState(false);
+  const [armoryPreset, setArmoryPreset] = useState<{
+    tab: 'chassis' | 'armor' | 'appearance';
+    giftRecipientId?: string;
+  }>({ tab: 'chassis' });
   const [showSocial, setShowSocial] = useState(false);
   const [socialInitialTab, setSocialInitialTab] = useState<'quickmatch' | 'friends'>(
     'quickmatch'
@@ -185,6 +192,8 @@ export default function App() {
   const [searchSecondsLeft, setSearchSecondsLeft] = useState(MATCHMAKING_WAIT_SECONDS);
   const [socialStatusMsg, setSocialStatusMsg] = useState<string | null>(null);
   const [giftToast, setGiftToast] = useState<string | null>(null);
+  const [pendingRevealGifts, setPendingRevealGifts] = useState<GiftPayload[]>([]);
+  const seenGiftIdsRef = useRef<Set<string>>(new Set());
   const [phoneModePref, setPhoneModePref] = useState<PhoneModePref>(() =>
     loadPhoneModePref()
   );
@@ -295,24 +304,39 @@ export default function App() {
 
   const processIncomingGifts = useCallback((gifts: GiftPayload[]) => {
     if (!gifts || gifts.length === 0) return;
+    const freshGifts = gifts.filter((g) => !seenGiftIdsRef.current.has(g.id));
+    if (freshGifts.length === 0) return;
+
+    for (const g of freshGifts) {
+      seenGiftIdsRef.current.add(g.id);
+    }
+
     setSave((prev) => {
       let updated = prev;
-      for (const g of gifts) {
+      for (const g of freshGifts) {
         updated = applyReceivedGift(updated, g);
       }
       return updated;
     });
-    const latest = gifts[gifts.length - 1];
+
+    setPendingRevealGifts((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id));
+      const merged = [...prev];
+      for (const g of freshGifts) {
+        if (!existingIds.has(g.id)) {
+          merged.push(g);
+        }
+      }
+      return merged;
+    });
+
+    const latest = freshGifts[freshGifts.length - 1];
     setGiftToast(
-      gifts.length === 1
-        ? `Gift received from ${latest.fromHandle}: ${latest.itemName} unlocked!`
-        : `Received ${gifts.length} gifts from friends! Latest: ${latest.itemName}`
+      freshGifts.length === 1
+        ? `Present waiting from ${latest.fromHandle}: ${latest.itemName}!`
+        : `${freshGifts.length} presents waiting from friends!`
     );
     setTimeout(() => setGiftToast(null), 5000);
-    onlineClientRef.current?.ackGifts(
-      saveRef.current.playerId,
-      gifts.map((g) => g.id)
-    );
   }, []);
 
   const startFightWithOpponent = useCallback(
@@ -853,36 +877,53 @@ export default function App() {
     onlineClientRef.current?.respondToInvite(inviteId, accepted);
   }, []);
 
-  const handleGiftItem = useCallback(
+  const handleGiftBundle = useCallback(
     async (
       toPlayerId: string,
-      category: GiftCategory,
-      itemId: string,
-      cost: number
-    ): Promise<{ ok: boolean; reason?: string }> => {
+      items: GiftCartItem[]
+    ): Promise<{ ok: boolean; sentCount?: number; reason?: string }> => {
       if (!onlineClientRef.current) {
         return { ok: false, reason: 'Server offline.' };
       }
-      const deduct = deductCredsForGift(saveRef.current, cost);
+      const { totalCost, validItems } = calculateGiftCartTotal(items);
+      if (validItems.length === 0 || totalCost <= 0) {
+        return { ok: false, reason: 'Select at least one valid item to gift.' };
+      }
+      const deduct = deductCredsForGift(saveRef.current, totalCost);
       if (!deduct.ok) {
         return { ok: false, reason: deduct.reason };
       }
       setSave(deduct.nextSave);
-      const res = await onlineClientRef.current.sendGift({
+      const res = await onlineClientRef.current.sendGiftBatch({
         save: deduct.nextSave,
         toPlayerId,
-        category,
-        itemId,
+        items: validItems.map(({ category, itemId }) => ({ category, itemId })),
       });
       if (!res.ok) {
-        // Roll back deduction if server failed
-        setSave((prev) => ({ ...prev, safeCreds: prev.safeCreds + cost }));
-        return { ok: false, reason: res.reason ?? 'Could not deliver gift.' };
+        setSave((prev) => ({ ...prev, safeCreds: prev.safeCreds + totalCost }));
+        return { ok: false, reason: res.reason ?? 'Could not deliver gift bundle.' };
       }
-      return { ok: true };
+      return { ok: true, sentCount: res.gifts?.length ?? validItems.length };
     },
     []
   );
+
+  const handleUnwrapGifts = useCallback(() => {
+    arenaAudio.playHeal();
+    const ids = pendingRevealGifts.map((g) => g.id);
+    if (ids.length > 0) {
+      void onlineClientRef.current?.ackGifts(saveRef.current.playerId, ids);
+    }
+  }, [pendingRevealGifts]);
+
+  const handleEquipGiftedItem = useCallback((gift: GiftPayload) => {
+    setSave((prev) => {
+      const next = equipGiftedItem(prev, gift);
+      engineRef.current?.updatePlayerArmor(next.armorId);
+      engineRef.current?.updatePlayerAppearance(next.appearance);
+      return next;
+    });
+  }, []);
 
   const onlineFriendsCount = useMemo(() => {
     const onlineIds = new Set(onlinePlayers.map((p) => p.playerId));
@@ -966,7 +1007,10 @@ export default function App() {
             setShowSocial(true);
           }}
           onOpenSpire={() => setShowSpire(true)}
-          onOpenArmory={() => setShowArmory(true)}
+          onOpenArmory={() => {
+            setArmoryPreset({ tab: 'chassis' });
+            setShowArmory(true);
+          }}
           onFightRivalry={handleFightRivalry}
         />
       )}
@@ -1031,7 +1075,10 @@ export default function App() {
             }
           }}
           onOpenSpire={() => setShowSpire(true)}
-          onOpenArmory={() => setShowArmory(true)}
+          onOpenArmory={() => {
+            setArmoryPreset({ tab: 'chassis' });
+            setShowArmory(true);
+          }}
           onOpenFriends={() => {
             setSocialInitialTab('friends');
             setShowSocial(true);
@@ -1062,7 +1109,10 @@ export default function App() {
             }}
             onWatchReplay={handleWatchReplay}
             onOpenSpire={() => setShowSpire(true)}
-            onOpenArmory={() => setShowArmory(true)}
+            onOpenArmory={() => {
+              setArmoryPreset({ tab: 'chassis' });
+              setShowArmory(true);
+            }}
             onOpenFriends={() => {
               setSocialInitialTab('friends');
               setShowSocial(true);
@@ -1118,8 +1168,9 @@ export default function App() {
           onRemoveFriend={handleRemoveFriend}
           onChallengeFriend={handleChallengeFriend}
           onRespondInvite={handleRespondInvite}
-          onOpenArmoryForGift={() => {
+          onOpenArmoryForGift={(friendPlayerId) => {
             setShowSocial(false);
+            setArmoryPreset({ tab: 'armor', giftRecipientId: friendPlayerId });
             setShowArmory(true);
           }}
           onLaunchFightUrl={(ghost) => {
@@ -1132,6 +1183,8 @@ export default function App() {
       {showArmory && (
         <ArmoryModal
           save={save}
+          initialTab={armoryPreset.tab}
+          initialGiftRecipientId={armoryPreset.giftRecipientId}
           onClose={() => setShowArmory(false)}
           onSelectOrUnlockRig={(rigId: RigId) => {
             const res = unlockOrEquipRig(saveRef.current, rigId);
@@ -1181,11 +1234,31 @@ export default function App() {
               engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
             }
           }}
-          onGiftItem={handleGiftItem}
+          onGiftBundle={handleGiftBundle}
           onOpenFriends={() => {
             setShowArmory(false);
             setSocialInitialTab('friends');
             setShowSocial(true);
+          }}
+        />
+      )}
+
+      {/* Big Clickable Gift Present Modal on Login / Gift Delivery */}
+      {pendingRevealGifts.length > 0 && phase !== 'playing' && (
+        <GiftRevealModal
+          gifts={pendingRevealGifts}
+          save={save}
+          onUnwrapGifts={handleUnwrapGifts}
+          onEquipGift={handleEquipGiftedItem}
+          onOpenShop={(tab) => {
+            handleUnwrapGifts();
+            setPendingRevealGifts([]);
+            setArmoryPreset({ tab });
+            setShowArmory(true);
+          }}
+          onClose={() => {
+            handleUnwrapGifts();
+            setPendingRevealGifts([]);
           }}
         />
       )}
