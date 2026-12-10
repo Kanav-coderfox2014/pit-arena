@@ -43,6 +43,12 @@ export interface OnlineClientHandlers {
 }
 
 function buildProfilePayload(save: PlayerSaveData) {
+  const effectiveRelic =
+    save.equippedRelic && save.equippedRelic !== 'none'
+      ? save.equippedRelic
+      : save.hasInvisibilityCloak && save.cloakEquipped
+      ? 'cloak'
+      : 'none';
   return {
     playerId: save.playerId,
     friendCode: save.friendCode,
@@ -53,9 +59,14 @@ function buildProfilePayload(save: PlayerSaveData) {
     spireRank: save.spireRank,
     tuning: save.tuning,
     appearance: save.appearance,
+    gender: save.gender ?? 'boy',
+    premadeSkin: save.premadeSkin ?? 'none',
+    customSkin: save.customSkin,
+    customSkinEquipped: Boolean(save.customSkinEquipped),
     cyberLimbTier: save.lineage.cyberLimbTier,
     scarsCount: save.lineage.scarsCount,
-    cloakEquipped: Boolean(save.hasInvisibilityCloak && save.cloakEquipped),
+    cloakEquipped: effectiveRelic === 'cloak',
+    equippedRelic: effectiveRelic,
   };
 }
 

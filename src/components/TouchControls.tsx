@@ -1,4 +1,6 @@
 import React, { useRef, useState } from 'react';
+import { TACTICAL_RELICS } from '../game/constants';
+import type { TacticalRelicId } from '../game/types';
 
 export type HoldControl = 'left' | 'right' | 'jump';
 export type TapAction =
@@ -12,6 +14,9 @@ export type TapAction =
 
 interface TouchControlsProps {
   parryReady: boolean;
+  equippedRelic?: TacticalRelicId;
+  relicUsed?: boolean;
+  relicRemaining?: number;
   hasCloak?: boolean;
   cloakUsed?: boolean;
   cloakRemaining?: number;
@@ -21,12 +26,20 @@ interface TouchControlsProps {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   parryReady,
+  equippedRelic = 'none',
+  relicUsed = false,
+  relicRemaining = 0,
   hasCloak = false,
   cloakUsed = false,
   cloakRemaining = 0,
   onHoldChange,
   onTriggerAction,
 }) => {
+  const activeRelicId: TacticalRelicId =
+    equippedRelic !== 'none' ? equippedRelic : hasCloak ? 'cloak' : 'none';
+  const activeRelicDef = TACTICAL_RELICS.find((r) => r.id === activeRelicId) ?? null;
+  const isRelicUsed = relicUsed || cloakUsed;
+  const activeRelicRem = relicRemaining > 0 ? relicRemaining : cloakRemaining;
   const [pressedIds, setPressedIds] = useState<Record<string, boolean>>({});
   const activePointersRef = useRef<Map<number, { btnId: string; hold?: HoldControl }>>(
     new Map()
@@ -178,31 +191,33 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </div>
       </div>
 
-      {/* Right Hand: Combat Actions (Cloak, Strike, Kick, Dash, Parry) */}
+      {/* Right Hand: Combat Actions (Tactical Relic, Strike, Kick, Dash, Parry) */}
       <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none">
-        {hasCloak && (
+        {activeRelicDef && (
           <button
             type="button"
             data-testid="touch-cloak"
-            aria-label="Invisibility Cloak"
-            disabled={cloakUsed && cloakRemaining <= 0}
+            aria-label={activeRelicDef.name}
+            disabled={isRelicUsed && activeRelicRem <= 0}
             onPointerDown={(e) => handleTapDown(e, 'cloak', 'cloak')}
             onPointerUp={(e) => handleTapUp(e, 'cloak')}
             onPointerCancel={(e) => handleTapUp(e, 'cloak')}
             onLostPointerCapture={(e) => handleTapUp(e, 'cloak')}
             className={`px-3 h-9 rounded border font-display font-extrabold text-xs tracking-wider touch-none select-none cursor-pointer transition-transform ${
-              cloakRemaining > 0
+              activeRelicRem > 0
                 ? 'bg-emerald-400 border-emerald-200 text-[#0B0D11]'
-                : cloakUsed
+                : isRelicUsed
                 ? 'bg-[#11151E]/65 border-white/10 text-slate-500 cursor-not-allowed'
                 : 'bg-emerald-500/25 border-emerald-400/75 text-emerald-200'
             }`}
           >
-            {cloakRemaining > 0
-              ? `CLOAK ${cloakRemaining.toFixed(1)}s`
-              : cloakUsed
-              ? 'CLOAK SPENT'
-              : 'CLOAK 5s'}
+            {activeRelicRem > 0
+              ? `${activeRelicDef.shortLabel} ${activeRelicRem.toFixed(1)}s`
+              : isRelicUsed
+              ? `${activeRelicDef.shortLabel} SPENT`
+              : activeRelicDef.durationSec > 0
+              ? `${activeRelicDef.shortLabel} ${activeRelicDef.durationSec.toFixed(0)}s`
+              : activeRelicDef.shortLabel}
           </button>
         )}
 

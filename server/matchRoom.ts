@@ -7,14 +7,18 @@ import {
 import { clamp, computeDerivedRigStats, getStratum } from '../src/game/rules.ts';
 import type {
   ArmorId,
+  CustomSkinDesign,
   DerivedRigStats,
   FighterAppearance,
+  FighterGender,
   OnlineCombatInput,
   OnlineFighterSnapshot,
   OnlineMatchEvent,
   OnlineMatchSnapshot,
+  PremadeSkinId,
   RigId,
   StratumDefinition,
+  TacticalRelicId,
 } from '../src/game/types.ts';
 import type { StoredPlayerProfile } from './store.ts';
 
@@ -32,7 +36,14 @@ interface ServerActor {
   cloakEquipped: boolean;
   cloakUsed: boolean;
   cloakTimer: number;
+  equippedRelic: TacticalRelicId;
+  relicUsed: boolean;
+  relicTimer: number;
   appearance: FighterAppearance;
+  gender: FighterGender;
+  premadeSkin: PremadeSkinId;
+  customSkin?: CustomSkinDesign;
+  customSkinEquipped: boolean;
   cyberTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   spireRank: number;
@@ -176,10 +187,24 @@ export class MatchRoom {
       rigId: profile.rigId,
       armorId: profile.armorId,
       armorBroken: false,
-      cloakEquipped: Boolean(profile.cloakEquipped),
+      cloakEquipped:
+        profile.equippedRelic === 'cloak' ||
+        (!profile.equippedRelic && Boolean(profile.cloakEquipped)),
       cloakUsed: false,
       cloakTimer: 0,
+      equippedRelic:
+        profile.equippedRelic && profile.equippedRelic !== 'none'
+          ? profile.equippedRelic
+          : profile.cloakEquipped
+          ? 'cloak'
+          : 'none',
+      relicUsed: false,
+      relicTimer: 0,
       appearance: profile.appearance,
+      gender: profile.gender ?? 'boy',
+      premadeSkin: profile.premadeSkin ?? 'none',
+      customSkin: profile.customSkin,
+      customSkinEquipped: Boolean(profile.customSkinEquipped),
       cyberTier: profile.cyberLimbTier,
       scarsCount: profile.scarsCount,
       spireRank: profile.spireRank,
@@ -276,21 +301,123 @@ export class MatchRoom {
     if (input.parryPressed) actor.parryBufferTimer = 0.14;
     if (
       input.cloakPressed &&
-      actor.cloakEquipped &&
-      !actor.cloakUsed &&
-      actor.cloakTimer <= 0 &&
+      actor.equippedRelic !== 'none' &&
+      !actor.relicUsed &&
+      actor.relicTimer <= 0 &&
       actor.action !== 'ko'
     ) {
+      const opp = actor === this.p1 ? this.p2 : this.p1;
+      actor.relicUsed = true;
       actor.cloakUsed = true;
-      actor.cloakTimer = INVISIBILITY_CLOAK_DURATION;
-      this.pushEvent({
-        kind: 'cloak',
-        x: actor.x,
-        y: actor.y - 46,
-        color: '#34D399',
-        text: 'CLOAKED · 5s!',
-        targetPlayerId: actor.playerId,
-      });
+      if (actor.equippedRelic === 'cloak') {
+        actor.cloakTimer = INVISIBILITY_CLOAK_DURATION;
+        actor.relicTimer = INVISIBILITY_CLOAK_DURATION;
+        this.pushEvent({
+          kind: 'cloak',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#34D399',
+          text: 'CLOAKED · 5s!',
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'nano_regen') {
+        const healAmt = Math.min(50, actor.maxHp - actor.hp);
+        actor.hp = Math.min(actor.maxHp, actor.hp + 50);
+        actor.stamina = Math.min(actor.maxStamina, actor.stamina + 25);
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#10B981',
+          text: `NANO +${Math.max(0, Math.round(healAmt))} HP`,
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'aegis_barrier') {
+        actor.relicTimer = 4.5;
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#38BDF8',
+          text: 'AEGIS BARRIER!',
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'hyper_overdrive') {
+        actor.relicTimer = 5.5;
+        actor.stamina = Math.min(actor.maxStamina, actor.stamina + 40);
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#F59E0B',
+          text: 'OVERDRIVE!',
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'chrono_blink') {
+        const behindX = clamp(opp.x - opp.facing * 68, -ARENA_HALF_W + 24, ARENA_HALF_W - 24);
+        actor.x = behindX;
+        actor.y = opp.y;
+        actor.vy = Math.min(actor.vy, -80);
+        actor.facing = opp.facing;
+        if (actor.action === 'stunned') {
+          actor.action = 'idle';
+          actor.actionTimer = 0;
+        }
+        actor.hp = Math.min(actor.maxHp, actor.hp + 25);
+        actor.stamina = Math.min(actor.maxStamina, actor.stamina + 45);
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#A78BFA',
+          text: 'PHASE BLINK!',
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'vamp_core') {
+        actor.relicTimer = 6.0;
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#F43F5E',
+          text: 'LIFESTEAL 6s!',
+          targetPlayerId: actor.playerId,
+        });
+      } else if (actor.equippedRelic === 'emerald_nova') {
+        actor.hp = Math.min(actor.maxHp, actor.hp + 30);
+        this.pushEvent({
+          kind: 'relic',
+          x: actor.x,
+          y: actor.y - 46,
+          color: '#34D399',
+          text: 'EMERALD NOVA!',
+          targetPlayerId: actor.playerId,
+        });
+        const dxN = opp.x - actor.x;
+        const dyN = Math.abs(opp.y - actor.y);
+        if (opp.action !== 'ko' && Math.abs(dxN) <= 210 && dyN <= 140) {
+          const novaDmg = 28;
+          opp.hp = Math.max(0, opp.hp - novaDmg);
+          opp.hitFlashTimer = 0.08;
+          opp.lastHitMethod = 'strike';
+          this.checkArmorBreak(opp);
+          actor.damageDealt += novaDmg;
+          const dirN = dxN >= 0 ? 1 : -1;
+          opp.vx = dirN * 520;
+          opp.vy = -340;
+          opp.grounded = false;
+          opp.action = 'stunned';
+          opp.actionTimer = 0;
+          opp.actionDuration = 0.38;
+          this.pushEvent({
+            kind: 'heavy_hit',
+            x: opp.x,
+            y: opp.y - 90,
+            color: '#34D399',
+            text: `${novaDmg}!`,
+          });
+        }
+      }
     }
   }
 
@@ -323,6 +450,8 @@ export class MatchRoom {
     this.p2.hitFlashTimer = Math.max(0, this.p2.hitFlashTimer - dt);
     this.p1.cloakTimer = Math.max(0, this.p1.cloakTimer - dt);
     this.p2.cloakTimer = Math.max(0, this.p2.cloakTimer - dt);
+    this.p1.relicTimer = Math.max(0, this.p1.relicTimer - dt);
+    this.p2.relicTimer = Math.max(0, this.p2.relicTimer - dt);
 
     if (this.countdownTimer > 0) {
       this.countdownTimer = Math.max(0, this.countdownTimer - dt);
@@ -429,7 +558,8 @@ export class MatchRoom {
 
     if (a.action === 'idle' || a.action === 'strike' || a.action === 'kick') {
       const control = a.grounded ? 1 : a.stats.airControl;
-      const targetVx = moveDir * a.stats.moveSpeed;
+      const driveBoost = a.equippedRelic === 'hyper_overdrive' && a.relicTimer > 0 ? 1.28 : 1;
+      const targetVx = moveDir * a.stats.moveSpeed * driveBoost;
       const accel = (this.stratum.hazard === 'neon_ice' ? 8.5 : 16) * control;
       a.vx += (targetVx - a.vx) * Math.min(1, accel * dt);
       if (moveDir !== 0 && a.action === 'idle') {
@@ -444,7 +574,8 @@ export class MatchRoom {
 
     if (a.jumpBufferTimer > 0 && (a.grounded || a.coyoteTimer > 0) && a.action !== 'dash') {
       a.jumpBufferTimer = 0;
-      a.vy = -a.stats.jumpForce;
+      const jumpBoost = a.equippedRelic === 'hyper_overdrive' && a.relicTimer > 0 ? 1.15 : 1;
+      a.vy = -a.stats.jumpForce * jumpBoost;
       a.grounded = false;
       a.coyoteTimer = 0;
       a.scaleX = 0.82;
@@ -635,18 +766,21 @@ export class MatchRoom {
         actor.vy = -210;
         this.pushEvent({ kind: 'parry', x: actor.x, y: actor.y - 40, color: '#38BDF8' });
       } else if (this.stratum.hazard === 'laser_walls' && actor.action !== 'ko') {
+        const barrierUp = actor.equippedRelic === 'aegis_barrier' && actor.relicTimer > 0;
         actor.vx = (hitLeft ? 1 : -1) * 420;
         actor.vy = -240;
-        actor.hp = Math.max(0, actor.hp - 9);
-        actor.hitFlashTimer = 0.08;
-        actor.lastHitMethod = 'hazard';
-        this.checkArmorBreak(actor);
+        if (!barrierUp) {
+          actor.hp = Math.max(0, actor.hp - 9);
+          actor.hitFlashTimer = 0.08;
+          actor.lastHitMethod = 'hazard';
+          this.checkArmorBreak(actor);
+        }
         this.pushEvent({
           kind: 'laser',
           x: actor.x,
           y: actor.y - 80,
-          color: '#F43F5E',
-          text: 'LASER -9',
+          color: barrierUp ? '#38BDF8' : '#F43F5E',
+          text: barrierUp ? 'SHIELDED' : 'LASER -9',
         });
       } else {
         actor.vx *= -0.35;
@@ -691,10 +825,30 @@ export class MatchRoom {
       return;
     }
 
+    if (defender.equippedRelic === 'aegis_barrier' && defender.relicTimer > 0) {
+      attacker.vx = -attacker.facing * 290;
+      attacker.vy = -140;
+      this.hitstopTimer = 0.045;
+      this.pushEvent({
+        kind: 'parry',
+        x: defender.x,
+        y: defender.y - 52,
+        color: '#38BDF8',
+        text: 'AEGIS BLOCK!',
+      });
+      return;
+    }
+
     const isHeavy = kind === 'kick' || attacker.comboHits >= 2;
     const baseDmg =
       kind === 'kick' ? attacker.stats.kickDamage : attacker.stats.strikeDamage;
-    const dmg = Math.round(baseDmg * (defender.action === 'stunned' ? 1.35 : 1));
+    const relicDmgMult =
+      attacker.equippedRelic === 'hyper_overdrive' && attacker.relicTimer > 0
+        ? 1.35
+        : attacker.equippedRelic === 'vamp_core' && attacker.relicTimer > 0
+        ? 1.2
+        : 1;
+    const dmg = Math.round(baseDmg * relicDmgMult * (defender.action === 'stunned' ? 1.35 : 1));
 
     defender.hp = Math.max(0, defender.hp - dmg);
     defender.hitFlashTimer = 0.065;
@@ -702,6 +856,10 @@ export class MatchRoom {
     this.checkArmorBreak(defender);
 
     attacker.damageDealt += dmg;
+    if (attacker.equippedRelic === 'vamp_core' && attacker.relicTimer > 0) {
+      const siphon = Math.max(1, Math.round(dmg * 0.6));
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + siphon);
+    }
     attacker.comboHits += 1;
     attacker.comboWindow = 1.4;
 
@@ -732,7 +890,7 @@ export class MatchRoom {
     if (actor.armorId === 'none' || actor.armorBroken) return;
     if (actor.hp > 0 && actor.hp <= Math.round(actor.maxHp * 0.35)) {
       actor.armorBroken = true;
-      const armor = ARMOR_DEFINITIONS[actor.armorId];
+      const armor = ARMOR_DEFINITIONS[actor.armorId] ?? ARMOR_DEFINITIONS.none;
       this.pushEvent({
         kind: 'armor_break',
         x: actor.x,
@@ -827,6 +985,7 @@ export class MatchRoom {
         this.pushEvent({ kind: 'shock', x: 0, y: -14, color: '#FBBF24' });
         for (const actor of [this.p1, this.p2]) {
           if (actor.grounded && Math.abs(actor.x) < 130) {
+            if (actor.equippedRelic === 'aegis_barrier' && actor.relicTimer > 0) continue;
             actor.vy = -340;
             actor.vx += (actor.x >= 0 ? 1 : -1) * 280;
             actor.grounded = false;
@@ -874,6 +1033,10 @@ export class MatchRoom {
       armorId: a.armorId,
       armorBroken: a.armorBroken,
       appearance: a.appearance,
+      gender: a.gender,
+      premadeSkin: a.premadeSkin,
+      customSkin: a.customSkin,
+      customSkinEquipped: a.customSkinEquipped,
       cyberTier: a.cyberTier,
       scarsCount: a.scarsCount,
       spireRank: a.spireRank,
@@ -903,6 +1066,9 @@ export class MatchRoom {
       cloakRemaining: Number(a.cloakTimer.toFixed(1)),
       cloakUsed: a.cloakUsed,
       hasCloak: a.cloakEquipped,
+      equippedRelic: a.equippedRelic,
+      relicUsed: a.relicUsed,
+      relicRemaining: Number(a.relicTimer.toFixed(1)),
     };
   }
 

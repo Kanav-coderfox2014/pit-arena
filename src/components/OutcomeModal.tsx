@@ -8,6 +8,7 @@ import { drawArticulatedFighter } from '../game/fighterRenderer';
 import { encodeChallengeDNA, getStratum, getStreakMultiplier } from '../game/rules';
 import type { MatchResultSnapshot, PlayerSaveData } from '../game/types';
 import { copyTextReliable } from '../utils/clipboard';
+import { FighterAvatar } from './FighterAvatar';
 
 interface OutcomeModalProps {
   result: MatchResultSnapshot;
@@ -120,6 +121,10 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
         faceGear: save.appearance.faceGear ?? 'none',
         pet: save.appearance.pet ?? 'none',
         weaponFx: save.appearance.weaponFx ?? 'none',
+        gender: save.gender,
+        premadeSkin: save.premadeSkin,
+        customSkin: save.customSkin,
+        customSkinEquipped: save.customSkinEquipped,
         armorId: save.armorId,
         armorBroken: false,
         cyberTier: save.lineage.cyberLimbTier,
@@ -157,6 +162,10 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
         faceGear: oppAppearance.faceGear ?? 'none',
         pet: oppAppearance.pet ?? 'none',
         weaponFx: oppAppearance.weaponFx ?? 'none',
+        gender: result.opponentGender ?? 'boy',
+        premadeSkin: result.opponentPremadeSkin ?? 'none',
+        customSkin: result.opponentCustomSkin,
+        customSkinEquipped: Boolean(result.opponentCustomSkinEquipped),
         armorId: result.opponentArmorId ?? 'none',
         armorBroken: false,
         cyberTier: result.opponentCyberTier ?? 0,
@@ -198,8 +207,8 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#07090D]/80 overflow-y-auto">
-      <div className="w-full max-w-xl max-h-[94dvh] overflow-y-auto bg-[#131720] border border-white/15 rounded-md p-5 md:p-6 shadow-2xl">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#07090D]/80 overflow-y-auto animate-spire-backdrop">
+      <div className="w-full max-w-xl max-h-[94dvh] overflow-y-auto bg-[#131720] border border-white/15 rounded-md p-5 md:p-6 shadow-2xl animate-spire-modal">
         {/* Top Outcome Header + Winner Callout */}
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4 mb-4">
           <div>
@@ -261,11 +270,23 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
             className="w-full h-36 sm:h-40 block"
           />
           <div className="px-3.5 py-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="font-mono-tabular text-slate-300">
-              Opponent: <span className="font-bold text-slate-100">{result.opponentHandle}</span>
-              {result.opponentFriendCode ? (
-                <span className="text-slate-400"> · {result.opponentFriendCode}</span>
-              ) : null}
+            <div className="flex items-center gap-2.5 font-mono-tabular text-slate-300">
+              <FighterAvatar
+                handle={result.opponentHandle}
+                gender={result.opponentGender ?? 'boy'}
+                armorId={result.opponentArmorId ?? 'none'}
+                appearance={result.opponentAppearance}
+                premadeSkin={result.opponentPremadeSkin ?? 'none'}
+                customSkin={result.opponentCustomSkin}
+                customSkinEquipped={Boolean(result.opponentCustomSkinEquipped)}
+                size={34}
+              />
+              <span>
+                Opponent: <span className="font-bold text-slate-100">{result.opponentHandle}</span>
+                {result.opponentFriendCode ? (
+                  <span className="text-slate-400"> · {result.opponentFriendCode}</span>
+                ) : null}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               {canAddFriend && (

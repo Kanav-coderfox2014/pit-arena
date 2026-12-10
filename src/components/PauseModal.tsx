@@ -13,6 +13,7 @@ interface PauseModalProps {
   onOpenArmory: () => void;
   onOpenSpire: () => void;
   onOpenFriends: () => void;
+  onStartTutorial: () => void;
   onReturnTitle: () => void;
 }
 
@@ -26,6 +27,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onOpenArmory,
   onOpenSpire,
   onOpenFriends,
+  onStartTutorial,
   onReturnTitle,
 }) => {
   const stratum = getStratum(save.currentStratum);
@@ -38,8 +40,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       : 'Phone Mode: Off';
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-[#07090D]/80 overflow-y-auto">
-      <div className="w-full max-w-md bg-[#131720] border border-white/15 rounded-md p-5 sm:p-6 shadow-2xl">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-[#07090D]/80 overflow-y-auto animate-spire-backdrop">
+      <div className="w-full max-w-md bg-[#131720] border border-white/15 rounded-md p-5 sm:p-6 shadow-2xl animate-spire-modal">
         <div className="text-xs font-mono-tabular text-slate-400 mb-1">
           {stratum.name} · {save.handle}
         </div>
@@ -113,6 +115,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             }`}
           >
             {phoneModeText}
+          </button>
+
+          <button
+            type="button"
+            onClick={onStartTutorial}
+            className="w-full py-2 bg-[#161B25] hover:bg-[#1E2533] border border-sky-400/35 text-xs font-semibold text-sky-300 rounded cursor-pointer"
+          >
+            Replay AI Tutorial
           </button>
 
           <button

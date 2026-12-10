@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArmoryModal } from './components/ArmoryModal';
+import { CustomSkinModal } from './components/CustomSkinModal';
 import { GiftRevealModal } from './components/GiftRevealModal';
 import { HudOverlay } from './components/HudOverlay';
+import { OnboardingModal } from './components/OnboardingModal';
 import { OutcomeModal } from './components/OutcomeModal';
 import { PauseModal } from './components/PauseModal';
 import { SocialModal } from './components/SocialModal';
 import { SpireModal } from './components/SpireModal';
 import { TitleScreen, type PhoneModePref } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { arenaAudio } from './game/audio';
 import {
   BOSS_CONTRACT_REQUIRED_WINS,
   DEFAULT_APPEARANCE,
+  DEFAULT_CUSTOM_SKIN,
   DEFAULT_SAVE_DATA,
   MATCHMAKING_WAIT_SECONDS,
   RIG_DEFINITIONS,
+  TUTORIAL_STEPS,
 } from './game/constants';
 import { ArenaEngine } from './game/engine';
 import {
@@ -22,6 +27,7 @@ import {
   applyReceivedGift,
   calculateGiftCartTotal,
   cashOutPocket,
+  completeAccountOnboarding,
   decodeChallengeDNA,
   deductCredsForGift,
   ensurePlayerIdentity,
@@ -33,14 +39,19 @@ import {
   pickStratumOpponent,
   prepareDoubleDown,
   removeFriendFromSave,
+  saveCustomSkinDesign,
+  toggleCustomSkinEquipped,
   toggleSavedArena,
   unlockCustomChroma,
+  unlockCustomSkinStudio,
   unlockOrEquipAccessory,
   unlockOrEquipArmor,
   unlockOrEquipColor,
   unlockOrEquipEmeraldItem,
+  unlockOrEquipPremadeSkin,
   unlockOrEquipRig,
-  unlockOrToggleInvisibilityCloak,
+  unlockOrEquipTacticalRelic,
+  updatePlayerGender,
   upsertFriend,
   type EmeraldItemCategory,
 } from './game/rules';
@@ -48,6 +59,8 @@ import type {
   ArmorId,
   AuraId,
   BackAccessoryId,
+  CustomSkinDesign,
+  FighterGender,
   FriendEntry,
   GamePhase,
   GiftCartItem,
@@ -60,8 +73,11 @@ import type {
   OnlinePlayerSummary,
   PhysicsTuning,
   PlayerSaveData,
+  PremadeSkinId,
   RigId,
   RivalFighter,
+  TacticalRelicId,
+  TutorialActionKey,
 } from './game/types';
 import { OnlineClient } from './services/onlineClient';
 
@@ -112,6 +128,23 @@ function loadSaveData(): PlayerSaveData {
     const merged: PlayerSaveData = {
       ...DEFAULT_SAVE_DATA,
       ...parsed,
+      hasCompletedOnboarding:
+        typeof parsed.hasCompletedOnboarding === 'boolean'
+          ? parsed.hasCompletedOnboarding
+          : true,
+      tutorialCompleted: Boolean(parsed.tutorialCompleted),
+      birthYear:
+        typeof parsed.birthYear === 'number' ? parsed.birthYear : null,
+      gender: parsed.gender === 'girl' ? 'girl' : 'boy',
+      unlockedPremadeSkins: Array.isArray(parsed.unlockedPremadeSkins)
+        ? parsed.unlockedPremadeSkins
+        : DEFAULT_SAVE_DATA.unlockedPremadeSkins,
+      premadeSkin: parsed.premadeSkin ?? 'none',
+      hasCustomSkinStudio: Boolean(parsed.hasCustomSkinStudio),
+      customSkin: parsed.customSkin
+        ? { ...DEFAULT_CUSTOM_SKIN, ...parsed.customSkin }
+        : { ...DEFAULT_CUSTOM_SKIN },
+      customSkinEquipped: Boolean(parsed.customSkinEquipped),
       tuning: { ...DEFAULT_SAVE_DATA.tuning, ...(parsed.tuning ?? {}) },
       appearance: {
         ...DEFAULT_SAVE_DATA.appearance,
@@ -131,8 +164,29 @@ function loadSaveData(): PlayerSaveData {
       unlockedEmeraldItems: Array.isArray(parsed.unlockedEmeraldItems)
         ? parsed.unlockedEmeraldItems
         : DEFAULT_SAVE_DATA.unlockedEmeraldItems,
-      hasInvisibilityCloak: Boolean(parsed.hasInvisibilityCloak),
-      cloakEquipped: Boolean(parsed.cloakEquipped),
+      unlockedRelics: (() => {
+        const list = Array.isArray(parsed.unlockedRelics)
+          ? [...parsed.unlockedRelics]
+          : [...DEFAULT_SAVE_DATA.unlockedRelics];
+        if (parsed.hasInvisibilityCloak && !list.includes('cloak')) {
+          list.push('cloak');
+        }
+        return list;
+      })(),
+      equippedRelic:
+        parsed.equippedRelic && parsed.equippedRelic !== 'none'
+          ? parsed.equippedRelic
+          : parsed.hasInvisibilityCloak && parsed.cloakEquipped
+          ? 'cloak'
+          : 'none',
+      hasInvisibilityCloak: Boolean(
+        parsed.hasInvisibilityCloak ||
+          (Array.isArray(parsed.unlockedRelics) && parsed.unlockedRelics.includes('cloak'))
+      ),
+      cloakEquipped: Boolean(
+        parsed.equippedRelic === 'cloak' ||
+          (parsed.hasInvisibilityCloak && parsed.cloakEquipped && !parsed.equippedRelic)
+      ),
       unlockedColors: Array.isArray(parsed.unlockedColors)
         ? parsed.unlockedColors
         : DEFAULT_SAVE_DATA.unlockedColors,
@@ -161,6 +215,9 @@ const INITIAL_HUD: HudLiveState = {
   playerStamina: 100,
   playerParryReady: true,
   playerArmorBroken: false,
+  playerEquippedRelic: 'none',
+  playerRelicUsed: false,
+  playerRelicRemaining: 0,
   playerHasCloak: false,
   playerCloakUsed: false,
   playerCloakRemaining: 0,
@@ -196,10 +253,23 @@ export default function App() {
     giftRecipientId?: string;
   }>({ tab: 'chassis' });
   const [showSocial, setShowSocial] = useState(false);
+  const [showCustomSkinStudio, setShowCustomSkinStudio] = useState(false);
   const [socialInitialTab, setSocialInitialTab] = useState<'quickmatch' | 'friends'>(
     'quickmatch'
   );
   const [isReplayActive, setIsReplayActive] = useState(false);
+
+  // Interactive Tutorial & Onboarding State
+  const [hasUrlOverride] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1' || Boolean(params.get('fight'));
+  });
+  const [isTutorialActive, setIsTutorialActive] = useState(false);
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
+  const [tutorialCompletedActions, setTutorialCompletedActions] = useState<
+    Set<TutorialActionKey>
+  >(() => new Set());
 
   // Online & Social State
   const [isOnlineConnected, setIsOnlineConnected] = useState(false);
@@ -226,6 +296,16 @@ export default function App() {
   const recentBotHandlesRef = useRef<string[]>([]);
   const saveRef = useRef(save);
   const phaseRef = useRef(phase);
+  const isTutorialActiveRef = useRef(isTutorialActive);
+  const tutorialStepRef = useRef(tutorialStepIndex);
+
+  useEffect(() => {
+    isTutorialActiveRef.current = isTutorialActive;
+  }, [isTutorialActive]);
+
+  useEffect(() => {
+    tutorialStepRef.current = tutorialStepIndex;
+  }, [tutorialStepIndex]);
 
   useEffect(() => {
     saveRef.current = save;
@@ -265,10 +345,31 @@ export default function App() {
   }, [phase]);
 
   useEffect(() => {
+    const onboardingBlocking =
+      !save.hasCompletedOnboarding && !hasUrlOverride && phase === 'title';
+    const giftRevealBlocking =
+      pendingRevealGifts.length > 0 &&
+      phase !== 'playing' &&
+      save.hasCompletedOnboarding;
     engineRef.current?.setSuspendedForModal(
-      (showSpire || showArmory || showSocial) && !activeOnlineMatchRef.current
+      ((showSpire ||
+        showArmory ||
+        showSocial ||
+        showCustomSkinStudio ||
+        onboardingBlocking ||
+        giftRevealBlocking) &&
+        !activeOnlineMatchRef.current)
     );
-  }, [showSpire, showArmory, showSocial]);
+  }, [
+    showSpire,
+    showArmory,
+    showSocial,
+    showCustomSkinStudio,
+    save.hasCompletedOnboarding,
+    hasUrlOverride,
+    phase,
+    pendingRevealGifts.length,
+  ]);
 
   useEffect(() => {
     const updateViewport = () => setViewport(detectTouchMobileViewport());
@@ -361,12 +462,15 @@ export default function App() {
     (nextSave: PlayerSaveData, opponent: RivalFighter) => {
       activeOnlineMatchRef.current = null;
       activeOpponentRef.current = opponent;
+      setIsTutorialActive(false);
+      isTutorialActiveRef.current = false;
       setIsSearchingMatch(false);
       setLastResult(null);
       setIsReplayActive(false);
       setShowSpire(false);
       setShowArmory(false);
       setShowSocial(false);
+      setShowCustomSkinStudio(false);
       setPhase('playing');
       document.body.dataset.state = 'playing';
       tryLockMobileLandscape();
@@ -374,6 +478,79 @@ export default function App() {
       canvasRef.current?.focus();
     },
     [tryLockMobileLandscape]
+  );
+
+  const handleStartTutorial = useCallback((overrideSave?: PlayerSaveData) => {
+    const targetSave = overrideSave ?? saveRef.current;
+    activeOnlineMatchRef.current = null;
+    setIsSearchingMatch(false);
+    setLastResult(null);
+    setIsReplayActive(false);
+    setShowSpire(false);
+    setShowArmory(false);
+    setShowSocial(false);
+    setShowCustomSkinStudio(false);
+    setTutorialStepIndex(0);
+    setTutorialCompletedActions(new Set());
+    setIsTutorialActive(true);
+    isTutorialActiveRef.current = true;
+    setPhase('playing');
+    document.body.dataset.state = 'playing';
+    tryLockMobileLandscape();
+    engineRef.current?.startTutorialMatch(targetSave);
+    canvasRef.current?.focus();
+  }, [tryLockMobileLandscape]);
+
+  const handleCompleteTutorial = useCallback((koTrainer?: boolean) => {
+    const alreadyRewarded = saveRef.current.tutorialCompleted;
+    setSave((prev) => ({
+      ...prev,
+      tutorialCompleted: true,
+      safeCreds: prev.tutorialCompleted ? prev.safeCreds : prev.safeCreds + 100,
+    }));
+    setIsTutorialActive(false);
+    isTutorialActiveRef.current = false;
+    setLastResult(null);
+    setPhase('title');
+    document.body.dataset.state = 'title';
+    engineRef.current?.setPhase('title');
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
+    arenaAudio.playBell();
+    setGiftToast(
+      koTrainer
+        ? alreadyRewarded
+          ? 'Training Drone KO! Ready for the Spire!'
+          : 'Training Drone KO! Tutorial Complete (+100 Safe Creds)!'
+        : alreadyRewarded
+        ? 'Tutorial Complete! Good luck in the Spire!'
+        : 'Tutorial Complete! +100 Safe Creds awarded to your Locker!'
+    );
+    setTimeout(() => setGiftToast(null), 5000);
+  }, []);
+
+  const handleSkipTutorial = useCallback(() => {
+    setSave((prev) => ({ ...prev, tutorialCompleted: true }));
+    setIsTutorialActive(false);
+    isTutorialActiveRef.current = false;
+    setLastResult(null);
+    setPhase('title');
+    document.body.dataset.state = 'title';
+    engineRef.current?.setPhase('title');
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
+  }, []);
+
+  const handleCompleteOnboarding = useCallback(
+    (input: { handle: string; birthYear: number; gender: FighterGender }) => {
+      const res = completeAccountOnboarding(saveRef.current, input);
+      if (!res.ok) {
+        return { ok: false, reason: res.reason };
+      }
+      setSave(res.nextSave);
+      onlineClientRef.current?.syncProfile(res.nextSave);
+      handleStartTutorial(res.nextSave);
+      return { ok: true };
+    },
+    [handleStartTutorial]
   );
 
   const handleStartNormalMatch = useCallback(() => {
@@ -455,7 +632,31 @@ export default function App() {
       onOnlineInput: (matchId, input) => {
         onlineClientRef.current?.sendCombatInput(matchId, input);
       },
+      onTutorialAction: (action) => {
+        if (!isTutorialActiveRef.current) return;
+        setTutorialCompletedActions((prev) => {
+          if (prev.has(action)) return prev;
+          const next = new Set(prev);
+          next.add(action);
+          return next;
+        });
+        const currStep = TUTORIAL_STEPS[tutorialStepRef.current];
+        if (
+          currStep &&
+          (currStep.actionKey === action ||
+            (currStep.actionKey === 'strike' && action === 'kick') ||
+            (currStep.actionKey === 'jump' && action === 'drop'))
+        ) {
+          setTutorialStepIndex((idx) =>
+            idx < TUTORIAL_STEPS.length - 1 ? idx + 1 : idx
+          );
+        }
+      },
       onMatchEnd: (summary) => {
+        if (isTutorialActiveRef.current) {
+          handleCompleteTutorial(summary.won);
+          return;
+        }
         const opp = activeOpponentRef.current;
         const currSave = saveRef.current;
         const outcome = applyMatchOutcome(currSave, {
@@ -487,6 +688,10 @@ export default function App() {
           opponentTitle: opp.title,
           opponentRig: opp.rigId,
           opponentArmorId: opp.armorId ?? 'none',
+          opponentGender: opp.gender ?? 'boy',
+          opponentPremadeSkin: opp.premadeSkin ?? 'none',
+          opponentCustomSkin: opp.customSkin,
+          opponentCustomSkinEquipped: Boolean(opp.customSkinEquipped),
           opponentAppearance: opp.appearance,
           opponentCyberTier: opp.cyberLimbTier,
           opponentScarsCount: opp.scarsCount,
@@ -555,6 +760,9 @@ export default function App() {
     } else {
       document.body.dataset.state = 'title';
       engine.initExhibitionDuel(saveRef.current.currentStratum);
+      if (!saveRef.current.hasCompletedOnboarding) {
+        engine.setSuspendedForModal(true);
+      }
     }
 
     return () => {
@@ -589,7 +797,9 @@ export default function App() {
                   live.handle !== f.handle ||
                   live.rigId !== f.rigId ||
                   live.armorId !== f.armorId ||
-                  live.spireRank !== f.spireRank)
+                  live.spireRank !== f.spireRank ||
+                  live.gender !== f.gender ||
+                  live.premadeSkin !== f.premadeSkin)
               ) {
                 changed = true;
                 return {
@@ -599,6 +809,11 @@ export default function App() {
                   rigId: live.rigId,
                   armorId: live.armorId,
                   spireRank: live.spireRank,
+                  gender: live.gender,
+                  appearance: live.appearance,
+                  premadeSkin: live.premadeSkin,
+                  customSkin: live.customSkin,
+                  customSkinEquipped: live.customSkinEquipped,
                 };
               }
               return f;
@@ -692,6 +907,10 @@ export default function App() {
           scarsCount: opponent.scarsCount,
           trophyHeld: null,
           accentColor: opponent.appearance.accentColor,
+          gender: opponent.gender ?? 'boy',
+          premadeSkin: opponent.premadeSkin ?? 'none',
+          customSkin: opponent.customSkin,
+          customSkinEquipped: Boolean(opponent.customSkinEquipped),
           appearance: opponent.appearance,
           armorId: opponent.armorId,
           isOnlineHuman: true,
@@ -769,7 +988,7 @@ export default function App() {
       }
 
       if (phaseRef.current === 'playing' && e.code === 'KeyR' && !e.repeat) {
-        if (!activeOnlineMatchRef.current) {
+        if (!activeOnlineMatchRef.current && !isTutorialActiveRef.current) {
           startFightWithOpponent(saveRef.current, activeOpponentRef.current);
         }
         return;
@@ -777,9 +996,11 @@ export default function App() {
 
       if (
         phaseRef.current === 'title' &&
+        (saveRef.current.hasCompletedOnboarding || hasUrlOverride) &&
         !showSpire &&
         !showArmory &&
         !showSocial &&
+        !showCustomSkinStudio &&
         (e.code === 'Enter' || e.code === 'Space')
       ) {
         e.preventDefault();
@@ -789,18 +1010,29 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleStartNormalMatch, showArmory, showSocial, showSpire, startFightWithOpponent]);
+  }, [
+    handleStartNormalMatch,
+    hasUrlOverride,
+    showArmory,
+    showCustomSkinStudio,
+    showSocial,
+    showSpire,
+    startFightWithOpponent,
+  ]);
 
   const handleReturnTitle = () => {
     if (activeOnlineMatchRef.current && phaseRef.current !== 'gameover') {
       onlineClientRef.current?.forfeitMatch(activeOnlineMatchRef.current.matchId);
       activeOnlineMatchRef.current = null;
     }
+    setIsTutorialActive(false);
+    isTutorialActiveRef.current = false;
     setLastResult(null);
     setIsReplayActive(false);
     setShowSpire(false);
     setShowArmory(false);
     setShowSocial(false);
+    setShowCustomSkinStudio(false);
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
@@ -958,8 +1190,12 @@ export default function App() {
         cyberLimbTier: 1,
         scarsCount: 2,
         trophyHeld: null,
-        accentColor: rigDef.accentHex,
-        appearance: {
+        accentColor: friend.appearance?.accentColor ?? rigDef.accentHex,
+        gender: friend.gender ?? 'boy',
+        premadeSkin: friend.premadeSkin ?? 'none',
+        customSkin: friend.customSkin,
+        customSkinEquipped: Boolean(friend.customSkinEquipped),
+        appearance: friend.appearance ?? {
           ...DEFAULT_APPEARANCE,
           accentColor: rigDef.accentHex,
         },
@@ -1114,6 +1350,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onChangeVolume={handleChangeVolume}
           onStartMatch={handleStartNormalMatch}
+          onStartTutorial={() => handleStartTutorial()}
           onOpenQuickMatch={() => {
             setSocialInitialTab('quickmatch');
             setShowSocial(true);
@@ -1143,7 +1380,9 @@ export default function App() {
           onChangeVolume={handleChangeVolume}
           onPause={handlePauseToggle}
           onRestart={() => {
-            if (activeOnlineMatchRef.current) {
+            if (isTutorialActive) {
+              handleStartTutorial();
+            } else if (activeOnlineMatchRef.current) {
               handleReturnTitle();
             } else {
               startFightWithOpponent(saveRef.current, activeOpponentRef.current);
@@ -1160,15 +1399,37 @@ export default function App() {
         />
       )}
 
+      {/* Interactive AI Coach Overlay during Tutorial */}
+      {phase === 'playing' &&
+        isTutorialActive &&
+        !isReplayActive &&
+        !showSpire &&
+        !showArmory &&
+        !showSocial &&
+        !showCustomSkinStudio && (
+          <TutorialOverlay
+            stepIndex={tutorialStepIndex}
+            completedActions={tutorialCompletedActions}
+            touchControlsActive={phoneModeActive}
+            onSelectStep={(idx) => setTutorialStepIndex(idx)}
+            onCompleteTutorial={() => handleCompleteTutorial(false)}
+            onSkipTutorial={handleSkipTutorial}
+          />
+        )}
+
       {/* Phone Mode Dual-Thumb On-Screen Touch Controls */}
       {phase === 'playing' &&
         phoneModeActive &&
         !isReplayActive &&
         !showSpire &&
         !showArmory &&
-        !showSocial && (
+        !showSocial &&
+        !showCustomSkinStudio && (
           <TouchControls
             parryReady={hud.playerParryReady}
+            equippedRelic={hud.playerEquippedRelic}
+            relicUsed={hud.playerRelicUsed}
+            relicRemaining={hud.playerRelicRemaining}
             hasCloak={hud.playerHasCloak}
             cloakUsed={hud.playerCloakUsed}
             cloakRemaining={hud.playerCloakRemaining}
@@ -1182,7 +1443,7 @@ export default function App() {
         )}
 
       {/* Pause Modal */}
-      {phase === 'paused' && !showSpire && !showArmory && !showSocial && (
+      {phase === 'paused' && !showSpire && !showArmory && !showSocial && !showCustomSkinStudio && (
         <PauseModal
           save={save}
           phoneModePref={phoneModePref}
@@ -1190,7 +1451,9 @@ export default function App() {
           onCyclePhoneMode={handleCyclePhoneMode}
           onResume={handlePauseToggle}
           onRestart={() => {
-            if (activeOnlineMatchRef.current) {
+            if (isTutorialActive) {
+              handleStartTutorial();
+            } else if (activeOnlineMatchRef.current) {
               handleReturnTitle();
             } else {
               startFightWithOpponent(saveRef.current, activeOpponentRef.current);
@@ -1205,6 +1468,7 @@ export default function App() {
             setSocialInitialTab('friends');
             setShowSocial(true);
           }}
+          onStartTutorial={() => handleStartTutorial()}
           onReturnTitle={handleReturnTitle}
         />
       )}
@@ -1328,6 +1592,16 @@ export default function App() {
           onUpdateHandle={(handle: string) => {
             setSave((prev) => ({ ...prev, handle }));
           }}
+          onChangeGender={(gender: FighterGender) => {
+            const next = updatePlayerGender(saveRef.current, gender);
+            setSave(next);
+            engineRef.current?.updatePlayerSkinProfile({
+              gender: next.gender,
+              premadeSkin: next.premadeSkin,
+              customSkin: next.customSkin,
+              customSkinEquipped: next.customSkinEquipped,
+            });
+          }}
           onEquipTrophy={(trophy) => {
             setSave((prev) => ({
               ...prev,
@@ -1367,14 +1641,39 @@ export default function App() {
               engineRef.current?.updatePlayerAppearance(res.nextSave.appearance);
             }
           }}
-          onUnlockOrToggleCloak={() => {
-            const res = unlockOrToggleInvisibilityCloak(saveRef.current);
+          onSelectOrUnlockRelic={(relicId: TacticalRelicId) => {
+            const res = unlockOrEquipTacticalRelic(saveRef.current, relicId);
             if (res.ok) {
               setSave(res.nextSave);
-              engineRef.current?.updatePlayerCloak(
-                Boolean(res.nextSave.hasInvisibilityCloak && res.nextSave.cloakEquipped)
-              );
+              engineRef.current?.updatePlayerRelic(res.nextSave.equippedRelic);
             }
+          }}
+          onSelectOrUnlockPremadeSkin={(skinId: PremadeSkinId) => {
+            const res = unlockOrEquipPremadeSkin(saveRef.current, skinId);
+            if (res.ok) {
+              saveRef.current = res.nextSave;
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerSkinProfile({
+                gender: res.nextSave.gender,
+                premadeSkin: res.nextSave.premadeSkin,
+                customSkin: res.nextSave.customSkin,
+                customSkinEquipped: res.nextSave.customSkinEquipped,
+              });
+            }
+          }}
+          onToggleCustomSkin={(equipped: boolean) => {
+            const next = toggleCustomSkinEquipped(saveRef.current, equipped);
+            saveRef.current = next;
+            setSave(next);
+            engineRef.current?.updatePlayerSkinProfile({
+              gender: next.gender,
+              premadeSkin: next.premadeSkin,
+              customSkin: next.customSkin,
+              customSkinEquipped: next.customSkinEquipped,
+            });
+          }}
+          onOpenCustomSkinStudio={() => {
+            setShowCustomSkinStudio(true);
           }}
           onGiftBundle={handleGiftBundle}
           onOpenFriends={() => {
@@ -1385,8 +1684,57 @@ export default function App() {
         />
       )}
 
+      {/* Custom Skin Studio Designer Modal (>50,000 Creds) */}
+      {showCustomSkinStudio && (
+        <CustomSkinModal
+          save={save}
+          onClose={() => setShowCustomSkinStudio(false)}
+          onUnlockStudio={() => {
+            const res = unlockCustomSkinStudio(saveRef.current);
+            if (res.ok) {
+              saveRef.current = res.nextSave;
+              setSave(res.nextSave);
+              engineRef.current?.updatePlayerSkinProfile({
+                gender: res.nextSave.gender,
+                premadeSkin: res.nextSave.premadeSkin,
+                customSkin: res.nextSave.customSkin,
+                customSkinEquipped: res.nextSave.customSkinEquipped,
+              });
+            }
+            return { ok: res.ok, reason: res.reason };
+          }}
+          onSaveDesign={(design: CustomSkinDesign, equip: boolean) => {
+            const next = saveCustomSkinDesign(saveRef.current, design, equip);
+            saveRef.current = next;
+            setSave(next);
+            engineRef.current?.updatePlayerSkinProfile({
+              gender: next.gender,
+              premadeSkin: next.premadeSkin,
+              customSkin: next.customSkin,
+              customSkinEquipped: next.customSkinEquipped,
+            });
+          }}
+          onChangeGender={(gender: FighterGender) => {
+            const next = updatePlayerGender(saveRef.current, gender);
+            saveRef.current = next;
+            setSave(next);
+            engineRef.current?.updatePlayerSkinProfile({
+              gender: next.gender,
+              premadeSkin: next.premadeSkin,
+              customSkin: next.customSkin,
+              customSkinEquipped: next.customSkinEquipped,
+            });
+          }}
+        />
+      )}
+
+      {/* First-Time Account Setup Modal */}
+      {!save.hasCompletedOnboarding && !hasUrlOverride && phase === 'title' && (
+        <OnboardingModal save={save} onComplete={handleCompleteOnboarding} />
+      )}
+
       {/* Big Clickable Gift Present Modal on Login / Gift Delivery */}
-      {pendingRevealGifts.length > 0 && phase !== 'playing' && (
+      {pendingRevealGifts.length > 0 && phase !== 'playing' && save.hasCompletedOnboarding && (
         <GiftRevealModal
           gifts={pendingRevealGifts}
           save={save}

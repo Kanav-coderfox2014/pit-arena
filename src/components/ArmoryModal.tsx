@@ -7,13 +7,16 @@ import {
   BACK_ACCESSORIES,
   CHASSIS_COLOR_PRESETS,
   CUSTOM_CHROMA_COST,
+  CUSTOM_SKIN_STUDIO_COST,
   EMERALD_BACK_ACCESSORIES,
   FACE_ACCESSORIES,
   HAIR_ACCESSORIES,
   HEAD_ACCESSORIES,
-  INVISIBILITY_CLOAK_COST,
   PET_ACCESSORIES,
+  PREMADE_SKINS,
   RIG_DEFINITIONS,
+  STRATA,
+  TACTICAL_RELICS,
   WEAPON_FX_ACCESSORIES,
 } from '../game/constants';
 import {
@@ -29,12 +32,15 @@ import type {
   ArmorId,
   AuraId,
   BackAccessoryId,
+  FighterGender,
   GiftCartItem,
   GiftCategory,
   HeadAccessoryId,
   PhysicsTuning,
   PlayerSaveData,
+  PremadeSkinId,
   RigId,
+  TacticalRelicId,
 } from '../game/types';
 import { copyTextReliable } from '../utils/clipboard';
 
@@ -47,6 +53,7 @@ interface ArmoryModalProps {
   onSelectOrUnlockArmor: (armorId: ArmorId) => void;
   onUpdateTuning: (tuning: PhysicsTuning) => void;
   onUpdateHandle: (handle: string) => void;
+  onChangeGender: (gender: FighterGender) => void;
   onEquipTrophy: (trophy: string | null) => void;
   onSelectOrUnlockColor: (kind: 'chassis' | 'accent', hex: string) => void;
   onUnlockCustomChroma: () => void;
@@ -55,7 +62,10 @@ interface ArmoryModalProps {
     id: HeadAccessoryId | BackAccessoryId | AuraId
   ) => void;
   onSelectOrUnlockEmeraldItem: (category: EmeraldItemCategory, id: string) => void;
-  onUnlockOrToggleCloak: () => void;
+  onSelectOrUnlockRelic: (relicId: TacticalRelicId) => void;
+  onSelectOrUnlockPremadeSkin: (skinId: PremadeSkinId) => void;
+  onToggleCustomSkin: (equipped: boolean) => void;
+  onOpenCustomSkinStudio: () => void;
   onGiftBundle: (
     toPlayerId: string,
     items: GiftCartItem[]
@@ -98,17 +108,22 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onSelectOrUnlockArmor,
   onUpdateTuning,
   onUpdateHandle,
+  onChangeGender,
   onEquipTrophy,
   onSelectOrUnlockColor,
   onUnlockCustomChroma,
   onSelectOrUnlockAccessory,
   onSelectOrUnlockEmeraldItem,
-  onUnlockOrToggleCloak,
+  onSelectOrUnlockRelic,
+  onSelectOrUnlockPremadeSkin,
+  onToggleCustomSkin,
+  onOpenCustomSkinStudio,
   onGiftBundle,
   onOpenFriends,
 }) => {
   const [activeTab, setActiveTab] = useState<'chassis' | 'armor' | 'appearance' | 'emeralds'>(initialTab);
   const [previewPose, setPreviewPose] = useState<FighterActionKind>('idle');
+  const [previewFacing, setPreviewFacing] = useState<'side' | 'front' | 'back'>('side');
   const [previewArmorBroken, setPreviewArmorBroken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [handleInput, setHandleInput] = useState(save.handle);
@@ -225,6 +240,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         faceGear: save.appearance.faceGear ?? 'none',
         pet: save.appearance.pet ?? 'none',
         weaponFx: save.appearance.weaponFx ?? 'none',
+        gender: save.gender,
+        premadeSkin: save.premadeSkin,
+        customSkin: save.customSkin,
+        customSkinEquipped: save.customSkinEquipped,
+        viewFacing: activeTab === 'appearance' ? previewFacing : 'side',
         armorId: save.armorId,
         armorBroken: previewArmorBroken,
         cyberTier: save.lineage.cyberLimbTier,
@@ -244,9 +264,14 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   }, [
     activeTab,
     previewPose,
+    previewFacing,
     previewArmorBroken,
     save.appearance,
     save.armorId,
+    save.gender,
+    save.premadeSkin,
+    save.customSkin,
+    save.customSkinEquipped,
     save.handle,
     save.lineage,
     save.spireRank,
@@ -372,8 +397,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090D]/85">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090D]/85 animate-spire-backdrop">
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden animate-spire-modal">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div>
@@ -483,7 +508,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
 
         {/* Body */}
         {activeTab === 'chassis' ? (
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div key="tab-chassis" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-2 gap-6 animate-spire-panel">
             {/* Left Column: 7 Horizontal Rig Modules */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -564,6 +589,38 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                     }}
                     className="flex-1 bg-[#0B0D11] border border-white/15 rounded px-3 py-1.5 text-xs font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-500"
                   />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-300">
+                    Body Shape (Boy / Girl)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="chassis-gender-boy"
+                      onClick={() => onChangeGender('boy')}
+                      className={`px-3 py-1 text-xs font-mono-tabular font-bold rounded border cursor-pointer ${
+                        save.gender === 'boy'
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                          : 'bg-[#0B0D11] border-white/15 text-slate-300 hover:border-white/30'
+                      }`}
+                    >
+                      Boy Frame
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="chassis-gender-girl"
+                      onClick={() => onChangeGender('girl')}
+                      className={`px-3 py-1 text-xs font-mono-tabular font-bold rounded border cursor-pointer ${
+                        save.gender === 'girl'
+                          ? 'bg-pink-500/20 border-pink-400 text-pink-300'
+                          : 'bg-[#0B0D11] border-white/15 text-slate-300 hover:border-white/30'
+                      }`}
+                    >
+                      Girl Frame
+                    </button>
+                  </div>
                 </div>
 
                 {save.unlockedTrophies.length > 0 && (
@@ -734,7 +791,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             </div>
           </div>
         ) : activeTab === 'armor' ? (
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6">
+          <div key="tab-armor" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 animate-spire-panel">
             {/* Left Column: Live Armor Preview & Shatter Inspector */}
             <div className="space-y-4">
               <div className="bg-[#0B0D11] border border-white/10 rounded p-3 space-y-2.5">
@@ -926,9 +983,25 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               </div>
             </div>
           </div>
-        ) : activeTab === 'emeralds' ? (
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6">
-            {/* Left Column: Live Emerald Preview & Invisibility Cloak */}
+        ) : activeTab === 'emeralds' ? (() => {
+          const unlockedRelics: TacticalRelicId[] = [
+            ...(save.unlockedRelics ?? []),
+            ...(save.hasInvisibilityCloak && !(save.unlockedRelics ?? []).includes('cloak')
+              ? (['cloak'] as TacticalRelicId[])
+              : []),
+          ];
+          const equippedRelicId: TacticalRelicId =
+            save.equippedRelic && save.equippedRelic !== 'none'
+              ? save.equippedRelic
+              : save.cloakEquipped
+              ? 'cloak'
+              : 'none';
+          const equippedRelicDef =
+            TACTICAL_RELICS.find((r) => r.id === equippedRelicId) ?? null;
+
+          return (
+          <div key="tab-emeralds" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 animate-spire-panel">
+            {/* Left Column: Live Emerald Preview & Equipped Relic Status */}
             <div className="space-y-4 lg:sticky lg:top-0 self-start">
               <div className="bg-[#0B0D11] border border-emerald-500/35 rounded p-3 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
@@ -962,15 +1035,15 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   ))}
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Earn <strong className="text-emerald-300">Emeralds (◈)</strong> by defeating Spire Stratum Bosses. Higher strata drop larger Emerald bounties!
+                  Earn <strong className="text-emerald-300">Emeralds (◈)</strong> by defeating Spire Stratum Bosses across all {STRATA.length} Strata. Higher strata award huge Emerald bounties!
                 </p>
               </div>
 
-              {/* Signature Relic: Invisibility Cloak */}
+              {/* Active Tactical Relic Slot Summary */}
               <div
                 data-testid="invisibility-cloak-card"
-                className={`rounded border p-4 space-y-2.5 ${
-                  save.hasInvisibilityCloak && save.cloakEquipped
+                className={`rounded border p-4 space-y-2 ${
+                  equippedRelicDef
                     ? 'bg-emerald-950/35 border-emerald-400'
                     : 'bg-[#0B0D11] border-emerald-500/35'
                 }`}
@@ -978,53 +1051,100 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-emerald-400 font-bold">
-                      Apex Tactical Relic
+                      Equipped [E] Tactical Relic
                     </div>
                     <h3 className="font-display font-extrabold text-2xl text-slate-100 leading-tight">
-                      INVISIBILITY CLOAK
+                      {equippedRelicDef ? equippedRelicDef.name.toUpperCase() : 'NO RELIC EQUIPPED'}
                     </h3>
                   </div>
                   <span className="text-xs font-mono-tabular font-bold text-emerald-300 whitespace-nowrap">
-                    {save.hasInvisibilityCloak
-                      ? save.cloakEquipped
-                        ? 'EQUIPPED'
-                        : 'OWNED'
-                      : `${INVISIBILITY_CLOAK_COST} ◈`}
+                    {equippedRelicDef ? equippedRelicDef.shortLabel : '1 / MATCH'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Activate once per match (<strong className="text-emerald-300">Press [E]</strong> or tap <strong className="text-emerald-300">CLOAK</strong>) for <strong className="text-slate-100">5 seconds of true stealth</strong>. Opponents and AI bots cannot see your position anywhere in the arena.
+                  {equippedRelicDef
+                    ? equippedRelicDef.description
+                    : 'Unlock and equip any Tactical Relic from the catalog to activate a high-impact combat power once per match with [E] or the touch button.'}
                 </p>
-                <button
-                  type="button"
-                  data-testid="cloak-action-btn"
-                  disabled={!save.hasInvisibilityCloak && save.emeralds < INVISIBILITY_CLOAK_COST}
-                  onClick={onUnlockOrToggleCloak}
-                  className={`w-full py-2 rounded font-display font-bold text-base tracking-wide cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
-                    save.hasInvisibilityCloak
-                      ? save.cloakEquipped
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0D11]'
-                        : 'bg-[#161B25] hover:bg-[#1E2533] border border-emerald-400/50 text-emerald-300'
-                      : 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0D11]'
-                  }`}
-                >
-                  {save.hasInvisibilityCloak
-                    ? save.cloakEquipped
-                      ? 'Equipped — Click to Unequip'
-                      : 'Equip Invisibility Cloak'
-                    : save.emeralds >= INVISIBILITY_CLOAK_COST
-                    ? `Unlock Invisibility Cloak (${INVISIBILITY_CLOAK_COST} Emeralds)`
-                    : `Need ${INVISIBILITY_CLOAK_COST} Emeralds (${INVISIBILITY_CLOAK_COST - save.emeralds} More)`}
-                </button>
+                {equippedRelicDef && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectOrUnlockRelic('none')}
+                    className="w-full py-1.5 rounded font-mono-tabular font-bold text-xs bg-[#161B25] hover:bg-[#1E2533] border border-white/15 text-slate-200 cursor-pointer"
+                  >
+                    Unequip {equippedRelicDef.name}
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Right Column: Emerald Vault Catalogs */}
             <div className="space-y-5">
+              {/* Apex Tactical Relics ([E] Slot) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-emerald-300 font-semibold">
+                    Apex Tactical Relics ([E] Active Slot · {TACTICAL_RELICS.length})
+                  </h3>
+                  <span className="text-[11px] font-mono-tabular text-slate-400">
+                    {unlockedRelics.length}/{TACTICAL_RELICS.length} Owned
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TACTICAL_RELICS.map((relic) => {
+                    const unlocked = unlockedRelics.includes(relic.id);
+                    const active = equippedRelicId === relic.id;
+                    const canAfford = save.emeralds >= relic.emeraldCost;
+                    return (
+                      <button
+                        key={relic.id}
+                        type="button"
+                        data-testid={
+                          relic.id === 'cloak' ? 'cloak-action-btn' : `relic-btn-${relic.id}`
+                        }
+                        disabled={!unlocked && !canAfford}
+                        onClick={() => onSelectOrUnlockRelic(relic.id)}
+                        className={`text-left p-2.5 rounded border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                          active
+                            ? 'bg-emerald-950/45 border-emerald-400'
+                            : 'bg-[#0B0D11] border-white/10 hover:border-emerald-400/45'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: relic.accentHex }}
+                            />
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {relic.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono-tabular font-bold shrink-0">
+                            {active ? (
+                              <span className="text-emerald-400">EQUIPPED</span>
+                            ) : unlocked ? (
+                              <span className="text-slate-300">EQUIP</span>
+                            ) : (
+                              <span className={canAfford ? 'text-emerald-400' : 'text-rose-400'}>
+                                {relic.emeraldCost} ◈
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 leading-snug pl-4.5">
+                          {relic.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Spray-Painted Armor Skins */}
               <div className="space-y-2">
                 <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-emerald-300 font-semibold">
-                  Spray-Painted Armor Skins
+                  Spray-Painted Armor Skins ({ARMOR_SKIN_OPTIONS.length})
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {ARMOR_SKIN_OPTIONS.map((skin) => {
@@ -1113,7 +1233,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               ).map((section) => (
                 <div key={section.category} className="space-y-2">
                   <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-emerald-300 font-semibold">
-                    {section.title}
+                    {section.title} ({section.items.length})
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {section.items.map((item) => {
@@ -1164,8 +1284,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               ))}
             </div>
           </div>
-        ) : (
-          <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6">
+          );
+        })() : (
+          <div key="tab-appearance" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 animate-spire-panel">
             {/* Left Column: Live Fighter Preview & Colors */}
             <div className="space-y-4">
               <div className="bg-[#0B0D11] border border-white/10 rounded p-3 space-y-2.5">
@@ -1191,6 +1312,22 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                       }`}
                     >
                       {pose.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['side', 'front', 'back'] as const).map((view) => (
+                    <button
+                      key={view}
+                      type="button"
+                      onClick={() => setPreviewFacing(view)}
+                      className={`py-1 text-[10px] font-mono-tabular uppercase rounded border cursor-pointer ${
+                        previewFacing === view
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-300 font-bold'
+                          : 'bg-[#131720] border-white/10 text-slate-400 hover:border-white/25'
+                      }`}
+                    >
+                      {view} View
                     </button>
                   ))}
                 </div>
@@ -1412,8 +1549,155 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               </div>
             </div>
 
-            {/* Right Column: Headgear, Back Gear, and Auras */}
-            <div className="space-y-4">
+            {/* Right Column: Body Frame, Custom Skin Studio, Premade Skins, Headgear, Back Gear, Auras */}
+            <div className="space-y-5">
+              {/* Body Shape Switcher & Custom Skin Studio (>50,000 Creds) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[#0B0D11] border border-white/10 rounded p-3.5 space-y-2">
+                  <div className="text-xs font-mono-tabular uppercase tracking-wider text-slate-300 font-semibold">
+                    Body Frame (Change Anytime)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      data-testid="appearance-gender-boy"
+                      onClick={() => onChangeGender('boy')}
+                      className={`py-2 px-2.5 text-xs font-bold rounded border cursor-pointer ${
+                        save.gender === 'boy'
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                          : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      Boy Shape
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="appearance-gender-girl"
+                      onClick={() => onChangeGender('girl')}
+                      className={`py-2 px-2.5 text-xs font-bold rounded border cursor-pointer ${
+                        save.gender === 'girl'
+                          ? 'bg-pink-500/20 border-pink-400 text-pink-300'
+                          : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      Girl Shape
+                    </button>
+                  </div>
+                </div>
+
+                {/* Custom Skin Studio CTA (>50,000 Creds) */}
+                <div
+                  className={`rounded border p-3.5 space-y-2 ${
+                    save.customSkinEquipped
+                      ? 'bg-[#19202D] border-amber-400'
+                      : 'bg-[#0B0D11] border-amber-500/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono-tabular uppercase tracking-wider text-amber-300 font-bold">
+                      Custom Skin Studio
+                    </span>
+                    <span className="text-[11px] font-mono-tabular font-bold text-amber-400">
+                      {save.hasCustomSkinStudio
+                        ? 'OWNED'
+                        : `${CUSTOM_SKIN_STUDIO_COST.toLocaleString()} Creds`}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Design your own Front, Back &amp; Face + Eyes skin.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="open-custom-skin-studio-btn"
+                      onClick={onOpenCustomSkinStudio}
+                      className="flex-1 py-1.5 px-3 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] text-xs font-bold rounded cursor-pointer whitespace-nowrap"
+                    >
+                      {save.hasCustomSkinStudio ? 'Edit Custom Skin' : 'Custom Skin Studio'}
+                    </button>
+                    {save.hasCustomSkinStudio && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleCustomSkin(!save.customSkinEquipped)}
+                        className={`px-2.5 py-1.5 text-xs font-mono-tabular font-bold rounded border cursor-pointer ${
+                          save.customSkinEquipped
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                            : 'bg-[#131720] border-white/15 text-slate-300'
+                        }`}
+                      >
+                        {save.customSkinEquipped ? 'ON' : 'EQUIP'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Signature Premade Skins (~30,000 Creds, 6 Skins) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-amber-300 font-semibold">
+                    Signature Character Skins (~30,000 Creds · {PREMADE_SKINS.length})
+                  </h3>
+                  {save.premadeSkin !== 'none' && !save.customSkinEquipped && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectOrUnlockPremadeSkin('none')}
+                      className="text-[11px] font-mono-tabular text-slate-400 hover:text-slate-200 underline cursor-pointer"
+                    >
+                      Unequip Skin
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {PREMADE_SKINS.map((skin) => {
+                    const unlocked = (save.unlockedPremadeSkins ?? ['none']).includes(skin.id);
+                    const active = !save.customSkinEquipped && save.premadeSkin === skin.id;
+                    const canAfford = save.safeCreds >= skin.cost;
+
+                    return (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        data-testid={`premade-skin-${skin.id}`}
+                        disabled={!unlocked && !canAfford}
+                        onClick={() => onSelectOrUnlockPremadeSkin(skin.id)}
+                        className={`text-left p-2.5 rounded border cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                          active
+                            ? 'bg-[#19202D] border-amber-400'
+                            : 'bg-[#0B0D11] border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4 h-4 rounded-xs border border-white/30 shrink-0 flex overflow-hidden">
+                              <span className="w-1/2 h-full" style={{ backgroundColor: skin.primaryHex }} />
+                              <span className="w-1/2 h-full" style={{ backgroundColor: skin.secondaryHex }} />
+                            </span>
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {skin.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono-tabular font-bold shrink-0">
+                            {active ? (
+                              <span className="text-amber-400">EQUIPPED</span>
+                            ) : unlocked ? (
+                              <span className="text-slate-300">EQUIP</span>
+                            ) : (
+                              <span className={canAfford ? 'text-emerald-400' : 'text-rose-400'}>
+                                {skin.cost.toLocaleString()} Creds
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 leading-snug pl-6">
+                          {skin.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {renderAccessorySection(
                 'Headgear & Visor Crests',
                 'head',

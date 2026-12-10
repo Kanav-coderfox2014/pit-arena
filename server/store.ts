@@ -8,12 +8,16 @@ import {
 import { getGiftCatalogItem } from '../src/game/rules.ts';
 import type {
   ArmorId,
+  CustomSkinDesign,
   FighterAppearance,
+  FighterGender,
   FriendEntry,
   GiftCategory,
   GiftPayload,
   PhysicsTuning,
+  PremadeSkinId,
   RigId,
+  TacticalRelicId,
 } from '../src/game/types.ts';
 
 export interface StoredPlayerProfile {
@@ -22,6 +26,10 @@ export interface StoredPlayerProfile {
   handle: string;
   rigId: RigId;
   armorId: ArmorId;
+  gender?: FighterGender;
+  premadeSkin?: PremadeSkinId;
+  customSkin?: CustomSkinDesign;
+  customSkinEquipped?: boolean;
   stratumId: number;
   spireRank: number;
   tuning: PhysicsTuning;
@@ -29,6 +37,7 @@ export interface StoredPlayerProfile {
   cyberLimbTier: 0 | 1 | 2 | 3;
   scarsCount: number;
   cloakEquipped?: boolean;
+  equippedRelic?: TacticalRelicId;
   updatedAt: number;
 }
 
@@ -147,7 +156,17 @@ export class SocialStore {
         Math.min(3, Math.round(Number(input.cyberLimbTier) || 0))
       ) as 0 | 1 | 2 | 3,
       scarsCount: Math.max(0, Math.min(999, Math.round(Number(input.scarsCount) || 0))),
-      cloakEquipped: Boolean(input.cloakEquipped),
+      cloakEquipped: Boolean(input.cloakEquipped || input.equippedRelic === 'cloak'),
+      equippedRelic:
+        typeof input.equippedRelic === 'string'
+          ? (input.equippedRelic as TacticalRelicId)
+          : input.cloakEquipped
+          ? 'cloak'
+          : 'none',
+      gender: input.gender === 'girl' ? 'girl' : 'boy',
+      premadeSkin: (input.premadeSkin as PremadeSkinId) || 'none',
+      customSkin: input.customSkin,
+      customSkinEquipped: Boolean(input.customSkinEquipped),
       updatedAt: Date.now(),
     };
 
@@ -254,6 +273,11 @@ export class SocialStore {
       armorId: p.armorId,
       spireRank: p.spireRank,
       addedAt: p.updatedAt,
+      gender: p.gender ?? 'boy',
+      appearance: p.appearance,
+      premadeSkin: p.premadeSkin ?? 'none',
+      customSkin: p.customSkin,
+      customSkinEquipped: Boolean(p.customSkinEquipped),
     };
   }
 

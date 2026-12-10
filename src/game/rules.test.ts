@@ -4,10 +4,14 @@ import {
   ARMOR_DEFINITIONS,
   BOSS_CONTRACT_REQUIRED_WINS,
   CUSTOM_CHROMA_COST,
+  CUSTOM_SKIN_STUDIO_COST,
+  DEFAULT_CUSTOM_SKIN,
   DEFAULT_SAVE_DATA,
   INVISIBILITY_CLOAK_COST,
+  PREMADE_SKINS,
   RIG_DEFINITIONS,
   STRATA,
+  TACTICAL_RELICS,
 } from './constants';
 import {
   applyMatchOutcome,
@@ -17,6 +21,7 @@ import {
   calculateGiftCartTotal,
   calculateMatchReward,
   cashOutPocket,
+  completeAccountOnboarding,
   computeDerivedRigStats,
   decodeChallengeDNA,
   deductCredsForGift,
@@ -31,14 +36,20 @@ import {
   pickStratumOpponent,
   prepareDoubleDown,
   removeFriendFromSave,
+  saveCustomSkinDesign,
+  toggleCustomSkinEquipped,
   toggleSavedArena,
   unlockCustomChroma,
+  unlockCustomSkinStudio,
   unlockOrEquipAccessory,
   unlockOrEquipArmor,
   unlockOrEquipColor,
   unlockOrEquipEmeraldItem,
+  unlockOrEquipPremadeSkin,
   unlockOrEquipRig,
+  unlockOrEquipTacticalRelic,
   unlockOrToggleInvisibilityCloak,
+  updatePlayerGender,
   upsertFriend,
 } from './rules';
 
@@ -463,10 +474,10 @@ test('Saved arenas toggle cleanly and random arena picker returns valid 1..12 st
   assert.ok(Boolean(opp.playerId && opp.playerId.startsWith('plr_')));
 });
 
-test('The Spire defines 12 progressive strata with valid platforms, portals, and summit boss rank', () => {
-  assert.equal(STRATA.length, 12);
-  assert.ok(STRATA[11].mapLayout.heightTiers >= 5);
-  assert.ok(STRATA[11].mapLayout.platforms.length > STRATA[0].mapLayout.platforms.length);
+test('The Spire defines 50 progressive strata with valid platforms, portals, and summit boss rank', () => {
+  assert.equal(STRATA.length, 50);
+  assert.ok(STRATA[49].mapLayout.heightTiers >= 8);
+  assert.ok(STRATA[49].mapLayout.platforms.length >= STRATA[19].mapLayout.platforms.length);
 
   for (let idx = 0; idx < STRATA.length; idx++) {
     const s = STRATA[idx];
@@ -474,25 +485,35 @@ test('The Spire defines 12 progressive strata with valid platforms, portals, and
     const portalIds = new Set(s.mapLayout.portals.map((p) => p.id));
     for (const p of s.mapLayout.portals) {
       assert.ok(portalIds.has(p.targetPortalId), `Portal ${p.id} target missing in Stratum ${s.id}`);
+      assert.notEqual(p.id, p.targetPortalId, `Portal ${p.id} self-targets in Stratum ${s.id}`);
     }
   }
 
-  // Boss ascension from Stratum 7 -> 8 and 11 -> 12 -> Rank #1
-  const s7Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 7 }, { forceBoss: true });
-  const asc8 = applyMatchOutcome(
-    { ...DEFAULT_SAVE_DATA, currentStratum: 7, highestStratum: 7, bossContractWins: 2 },
-    { won: true, opponent: s7Boss, koMethod: 'strike', matchHeuristics: {} }
+  // Boss ascension from Stratum 20 -> 21, 35 -> 36, and 50 -> Rank #1
+  const s20Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 20 }, { forceBoss: true });
+  assert.ok(s20Boss.rankPosition > 1);
+  const asc21 = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 20, highestStratum: 20, bossContractWins: 2 },
+    { won: true, opponent: s20Boss, koMethod: 'strike', matchHeuristics: {} }
   );
-  assert.equal(asc8.nextSave.currentStratum, 8);
-  assert.equal(asc8.nextSave.highestStratum, 8);
+  assert.equal(asc21.nextSave.currentStratum, 21);
+  assert.equal(asc21.nextSave.highestStratum, 21);
 
-  const s12Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 12 }, { forceBoss: true });
-  assert.equal(s12Boss.rankPosition, 1);
-  const summitWin = applyMatchOutcome(
-    { ...DEFAULT_SAVE_DATA, currentStratum: 12, highestStratum: 12, spireRank: 200 },
-    { won: true, opponent: s12Boss, koMethod: 'parry_counter', matchHeuristics: {} }
+  const s35Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 35 }, { forceBoss: true });
+  const asc36 = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 35, highestStratum: 35 },
+    { won: true, opponent: s35Boss, koMethod: 'kick', matchHeuristics: {} }
   );
-  assert.equal(summitWin.nextSave.currentStratum, 12);
+  assert.equal(asc36.nextSave.currentStratum, 36);
+  assert.equal(asc36.nextSave.highestStratum, 36);
+
+  const s50Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 50 }, { forceBoss: true });
+  assert.equal(s50Boss.rankPosition, 1);
+  const summitWin = applyMatchOutcome(
+    { ...DEFAULT_SAVE_DATA, currentStratum: 50, highestStratum: 50, spireRank: 200 },
+    { won: true, opponent: s50Boss, koMethod: 'parry_counter', matchHeuristics: {} }
+  );
+  assert.equal(summitWin.nextSave.currentStratum, 50);
   assert.equal(summitWin.nextSave.spireRank, 1);
 });
 
@@ -527,7 +548,7 @@ test('Multi-item gift cart sums costs cleanly and equipGiftedItem unlocks & equi
   assert.ok(recipient.unlockedColors.includes('accent:#F43F5E'));
 });
 
-test('Spire Boss wins award Emeralds while regular fights do not, and Emerald Vault items + Cloak enforce cost', () => {
+test('Spire Boss wins award Emeralds while regular fights do not, and Emerald Vault items + Tactical Relics enforce cost', () => {
   const rival = pickStratumOpponent(DEFAULT_SAVE_DATA);
   const regularWin = applyMatchOutcome(DEFAULT_SAVE_DATA, {
     won: true,
@@ -546,7 +567,8 @@ test('Spire Boss wins award Emeralds while regular fights do not, and Emerald Va
   const expectedEm = calculateBossEmeraldReward(4);
   assert.equal(bossWin.emeraldsEarned, expectedEm);
   assert.equal(bossWin.nextSave.emeralds, expectedEm);
-  assert.ok(calculateBossEmeraldReward(12) > calculateBossEmeraldReward(1));
+  assert.ok(calculateBossEmeraldReward(50) > calculateBossEmeraldReward(20));
+  assert.ok(calculateBossEmeraldReward(20) > calculateBossEmeraldReward(1));
 
   // Cannot buy expensive items without Emeralds
   const failSkin = unlockOrEquipEmeraldItem(DEFAULT_SAVE_DATA, 'armorSkin', 'neon_splatter');
@@ -554,47 +576,161 @@ test('Spire Boss wins award Emeralds while regular fights do not, and Emerald Va
   const failCloak = unlockOrToggleInvisibilityCloak(DEFAULT_SAVE_DATA);
   assert.equal(failCloak.ok, false);
 
-  // Rich with Emeralds can unlock & equip spray-painted armor skin, hair, face, back, pet, weaponFx, and Cloak
-  let rich = { ...DEFAULT_SAVE_DATA, emeralds: 600 };
-  rich = unlockOrEquipEmeraldItem(rich, 'armorSkin', 'neon_splatter').nextSave;
-  rich = unlockOrEquipEmeraldItem(rich, 'hair', 'apex_spikes').nextSave;
-  rich = unlockOrEquipEmeraldItem(rich, 'face', 'oni_half_mask').nextSave;
-  rich = unlockOrEquipEmeraldItem(rich, 'back', 'katana_rig').nextSave;
-  rich = unlockOrEquipEmeraldItem(rich, 'pet', 'cyber_raven').nextSave;
-  rich = unlockOrEquipEmeraldItem(rich, 'weaponFx', 'emerald_slash').nextSave;
+  // Rich with Emeralds can unlock & equip spray-painted armor skin, hair, face, back, pet, weaponFx, and Tactical Relics
+  let rich = { ...DEFAULT_SAVE_DATA, emeralds: 3500 };
+  rich = unlockOrEquipEmeraldItem(rich, 'armorSkin', 'emerald_dragon').nextSave; // 265
+  rich = unlockOrEquipEmeraldItem(rich, 'hair', 'valkyrie_plume').nextSave; // 280
+  rich = unlockOrEquipEmeraldItem(rich, 'face', 'kitsune_mask').nextSave; // 215
+  rich = unlockOrEquipEmeraldItem(rich, 'back', 'rail_cannon_pack').nextSave; // 300
+  rich = unlockOrEquipEmeraldItem(rich, 'pet', 'holo_fox').nextSave; // 300
+  rich = unlockOrEquipEmeraldItem(rich, 'weaponFx', 'frost_shatter').nextSave; // 265
   const cloakRes = unlockOrToggleInvisibilityCloak(rich);
   assert.equal(cloakRes.ok, true);
   rich = cloakRes.nextSave;
 
-  assert.equal(rich.appearance.armorSkin, 'neon_splatter');
-  assert.equal(rich.appearance.hairStyle, 'apex_spikes');
-  assert.equal(rich.appearance.faceGear, 'oni_half_mask');
-  assert.equal(rich.appearance.backGear, 'katana_rig');
-  assert.equal(rich.appearance.pet, 'cyber_raven');
-  assert.equal(rich.appearance.weaponFx, 'emerald_slash');
+  assert.equal(rich.appearance.armorSkin, 'emerald_dragon');
+  assert.equal(rich.appearance.hairStyle, 'valkyrie_plume');
+  assert.equal(rich.appearance.faceGear, 'kitsune_mask');
+  assert.equal(rich.appearance.backGear, 'rail_cannon_pack');
+  assert.equal(rich.appearance.pet, 'holo_fox');
+  assert.equal(rich.appearance.weaponFx, 'frost_shatter');
   assert.equal(rich.hasInvisibilityCloak, true);
   assert.equal(rich.cloakEquipped, true);
+  assert.equal(rich.equippedRelic, 'cloak');
   assert.equal(
     rich.emeralds,
-    600 - 30 - 25 - 45 - 50 - 70 - 40 - INVISIBILITY_CLOAK_COST
+    3500 - 265 - 280 - 215 - 300 - 300 - 265 - INVISIBILITY_CLOAK_COST
   );
 
-  // Toggle cloak off & on cleanly for free
+  // Toggle cloak off cleanly for free
   const toggledOff = unlockOrToggleInvisibilityCloak(rich);
   assert.equal(toggledOff.ok, true);
   assert.equal(toggledOff.nextSave.cloakEquipped, false);
+  assert.equal(toggledOff.nextSave.equippedRelic, 'none');
   assert.equal(toggledOff.nextSave.emeralds, rich.emeralds);
+
+  // Unlock & equip Nano Self-Repair (420) and Emerald Nova (1450)
+  const nanoRes = unlockOrEquipTacticalRelic(toggledOff.nextSave, 'nano_regen');
+  assert.equal(nanoRes.ok, true);
+  assert.equal(nanoRes.nextSave.equippedRelic, 'nano_regen');
+  assert.equal(nanoRes.nextSave.cloakEquipped, false);
+  assert.ok(nanoRes.nextSave.unlockedRelics.includes('nano_regen'));
+  assert.equal(nanoRes.nextSave.emeralds, rich.emeralds - 420);
+
+  // Re-equip cloak for free since it is already unlocked
+  const reCloak = unlockOrEquipTacticalRelic(nanoRes.nextSave, 'cloak');
+  assert.equal(reCloak.ok, true);
+  assert.equal(reCloak.nextSave.equippedRelic, 'cloak');
+  assert.equal(reCloak.nextSave.cloakEquipped, true);
+  assert.equal(reCloak.nextSave.emeralds, nanoRes.nextSave.emeralds);
+  assert.ok(TACTICAL_RELICS.length >= 7);
 
   // Round-trip Emerald cosmetics in ChallengeDNA
   const decoded = decodeChallengeDNA(encodeChallengeDNA(rich));
   assert.ok(decoded !== null);
-  assert.equal(decoded!.appearance?.armorSkin, 'neon_splatter');
-  assert.equal(decoded!.appearance?.hairStyle, 'apex_spikes');
-  assert.equal(decoded!.appearance?.faceGear, 'oni_half_mask');
-  assert.equal(decoded!.appearance?.backGear, 'katana_rig');
-  assert.equal(decoded!.appearance?.pet, 'cyber_raven');
-  assert.equal(decoded!.appearance?.weaponFx, 'emerald_slash');
+  assert.equal(decoded!.appearance?.armorSkin, 'emerald_dragon');
+  assert.equal(decoded!.appearance?.hairStyle, 'valkyrie_plume');
+  assert.equal(decoded!.appearance?.faceGear, 'kitsune_mask');
+  assert.equal(decoded!.appearance?.backGear, 'rail_cannon_pack');
+  assert.equal(decoded!.appearance?.pet, 'holo_fox');
+  assert.equal(decoded!.appearance?.weaponFx, 'frost_shatter');
 });
+
+test('Account onboarding validates name, birth year, gender and allows gender change later', () => {
+  assert.equal(DEFAULT_SAVE_DATA.hasCompletedOnboarding, false);
+
+  const badName = completeAccountOnboarding(DEFAULT_SAVE_DATA, {
+    handle: 'x',
+    birthYear: 2005,
+    gender: 'girl',
+  });
+  assert.equal(badName.ok, false);
+
+  const badYear = completeAccountOnboarding(DEFAULT_SAVE_DATA, {
+    handle: 'AriaNova',
+    birthYear: 1850,
+    gender: 'girl',
+  });
+  assert.equal(badYear.ok, false);
+
+  const valid = completeAccountOnboarding(DEFAULT_SAVE_DATA, {
+    handle: 'Aria Nova!',
+    birthYear: 2006,
+    gender: 'girl',
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.nextSave.hasCompletedOnboarding, true);
+  assert.equal(valid.nextSave.handle, 'ARIA_NOVA');
+  assert.equal(valid.nextSave.birthYear, 2006);
+  assert.equal(valid.nextSave.gender, 'girl');
+
+  const switched = updatePlayerGender(valid.nextSave, 'boy');
+  assert.equal(switched.gender, 'boy');
+
+  // ChallengeDNA round-trips gender
+  const dna = decodeChallengeDNA(encodeChallengeDNA(valid.nextSave));
+  assert.equal(dna?.gender, 'girl');
+});
+
+test('Premade character skins (~30k Creds) and Custom Skin Studio (>50k Creds) enforce pricing and clean toggling', () => {
+  assert.ok(PREMADE_SKINS.length >= 5 && PREMADE_SKINS.length <= 6);
+  for (const s of PREMADE_SKINS) {
+    assert.ok(s.cost >= 25000 && s.cost <= 36000, `Expected ${s.id} around 30k, got ${s.cost}`);
+  }
+  assert.ok(CUSTOM_SKIN_STUDIO_COST > 50000);
+
+  // Cannot unlock without sufficient Safe Creds
+  const failSkin = unlockOrEquipPremadeSkin(DEFAULT_SAVE_DATA, 'cyber_kitsune');
+  assert.equal(failSkin.ok, false);
+  const failStudio = unlockCustomSkinStudio(DEFAULT_SAVE_DATA);
+  assert.equal(failStudio.ok, false);
+
+  // Rich fighter buys Cyber Kitsune (28,000) and then Custom Skin Studio (55,000)
+  let rich = { ...DEFAULT_SAVE_DATA, safeCreds: 90000 };
+  const kitsune = unlockOrEquipPremadeSkin(rich, 'cyber_kitsune');
+  assert.equal(kitsune.ok, true);
+  rich = kitsune.nextSave;
+  assert.equal(rich.premadeSkin, 'cyber_kitsune');
+  assert.equal(rich.safeCreds, 90000 - 28000);
+
+  const dnaSkin = decodeChallengeDNA(encodeChallengeDNA(rich));
+  assert.equal(dnaSkin?.premadeSkin, 'cyber_kitsune');
+
+  const studio = unlockCustomSkinStudio(rich);
+  assert.equal(studio.ok, true);
+  rich = studio.nextSave;
+  assert.equal(rich.hasCustomSkinStudio, true);
+  assert.equal(rich.customSkinEquipped, true);
+  assert.equal(rich.premadeSkin, 'none');
+  assert.equal(rich.safeCreds, 90000 - 28000 - CUSTOM_SKIN_STUDIO_COST);
+
+  const edited = saveCustomSkinDesign(
+    rich,
+    {
+      ...DEFAULT_CUSTOM_SKIN,
+      frontPattern: 'flames',
+      backMotif: 'emblem_cape',
+      eyeStyle: 'star_eyes',
+      faceDetail: 'fangs',
+    },
+    true
+  );
+  assert.equal(edited.customSkin.frontPattern, 'flames');
+  assert.equal(edited.customSkin.backMotif, 'emblem_cape');
+  assert.equal(edited.customSkin.eyeStyle, 'star_eyes');
+  assert.equal(edited.customSkinEquipped, true);
+
+  // Toggling premade skin back on disables customSkinEquipped, and re-enabling restores custom skin
+  const reKitsune = unlockOrEquipPremadeSkin(edited, 'cyber_kitsune');
+  assert.equal(reKitsune.nextSave.premadeSkin, 'cyber_kitsune');
+  assert.equal(reKitsune.nextSave.customSkinEquipped, false);
+  assert.equal(reKitsune.nextSave.safeCreds, edited.safeCreds); // free switch
+
+  const reCustom = toggleCustomSkinEquipped(reKitsune.nextSave, true);
+  assert.equal(reCustom.customSkinEquipped, true);
+  assert.equal(reCustom.premadeSkin, 'none');
+});
+
 
 
 

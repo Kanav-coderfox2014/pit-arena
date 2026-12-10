@@ -7,7 +7,9 @@ import {
   BOSS_CONTRACT_REQUIRED_WINS,
   CHASSIS_COLOR_PRESETS,
   CUSTOM_CHROMA_COST,
+  CUSTOM_SKIN_STUDIO_COST,
   DEFAULT_APPEARANCE,
+  DEFAULT_CUSTOM_SKIN,
   DISGUISED_ONLINE_HANDLES,
   DISGUISED_ONLINE_TITLES,
   EMERALD_BACK_ACCESSORIES,
@@ -16,9 +18,11 @@ import {
   HEAD_ACCESSORIES,
   INVISIBILITY_CLOAK_COST,
   PET_ACCESSORIES,
+  PREMADE_SKINS,
   RIG_DEFINITIONS,
   RIVAL_TEMPLATES,
   STRATA,
+  TACTICAL_RELICS,
   WEAPON_FX_ACCESSORIES,
 } from './constants.ts';
 import type {
@@ -27,9 +31,11 @@ import type {
   AuraId,
   BackAccessoryId,
   ChallengeDNA,
+  CustomSkinDesign,
   DerivedRigStats,
   FaceAccessoryId,
   FighterAppearance,
+  FighterGender,
   FriendEntry,
   GiftCategory,
   GiftPayload,
@@ -39,10 +45,12 @@ import type {
   PetId,
   PhysicsTuning,
   PlayerSaveData,
+  PremadeSkinId,
   RigId,
   RivalFighter,
   RivalryEvent,
   StratumDefinition,
+  TacticalRelicId,
   WeaponFxId,
 } from './types.ts';
 
@@ -108,16 +116,16 @@ export function pickStratumOpponent(
       rankPosition:
         stratum.id === STRATA.length
           ? 1
-          : Math.max(101, (STRATA.length + 1 - stratum.id) * 420),
+          : Math.max(25, (STRATA.length + 1 - stratum.id) * 480),
       rigId: stratum.bossRig,
       tuning: {
-        centerOfGravity: Math.min(95, 48 + stratum.id * 4),
-        limbMass: Math.min(95, 50 + stratum.id * 4),
-        dashImpulse: Math.min(95, 52 + stratum.id * 3),
+        centerOfGravity: Math.min(95, 48 + stratum.id * 2),
+        limbMass: Math.min(95, 50 + stratum.id * 2),
+        dashImpulse: Math.min(95, 52 + stratum.id * 2),
       },
       heuristic: stratum.bossHeuristic,
       cyberLimbTier: stratum.id >= 6 ? 3 : stratum.id >= 3 ? 2 : 1,
-      scarsCount: stratum.id * 2 + 1,
+      scarsCount: Math.min(24, stratum.id + 1),
       trophyHeld: `${stratum.name} Seal`,
       accentColor: stratum.accentHex,
       appearance: {
@@ -163,8 +171,8 @@ export function pickStratumOpponent(
   }
 
   const rankOffset = Math.max(2, save.spireRank - (15 + save.currentStreak * 20));
-  // Scale AI reaction subtly with Stratum so early Pit is approachable and Apex is lethal
-  const stratumDifficultyScale = 0.72 + (stratum.id - 1) * 0.065;
+  // Scale AI reaction smoothly across all 50 strata
+  const stratumDifficultyScale = 0.72 + Math.min(1.15, (stratum.id - 1) * 0.024);
 
   return {
     ...template,
@@ -172,8 +180,8 @@ export function pickStratumOpponent(
     rankPosition: rankOffset,
     heuristic: {
       ...template.heuristic,
-      aggression: clamp(template.heuristic.aggression * stratumDifficultyScale, 0.35, 0.94),
-      parryReflex: clamp(template.heuristic.parryReflex * stratumDifficultyScale, 0.12, 0.85),
+      aggression: clamp(template.heuristic.aggression * stratumDifficultyScale, 0.35, 0.96),
+      parryReflex: clamp(template.heuristic.parryReflex * stratumDifficultyScale, 0.12, 0.9),
     },
     cyberLimbTier: (Math.min(3, Math.floor((stratum.id + template.cyberLimbTier) / 2)) as 0 | 1 | 2 | 3),
   };
@@ -202,7 +210,7 @@ export function calculateMatchReward(
 
 export function calculateBossEmeraldReward(stratumId: number): number {
   const s = clamp(Math.round(stratumId), 1, STRATA.length);
-  return 15 + s * 10 + (s === STRATA.length ? 25 : 0);
+  return 25 + s * 15 + (s === STRATA.length ? 60 : 0);
 }
 
 export function applyMatchOutcome(
@@ -276,8 +284,8 @@ export function applyMatchOutcome(
       cyberTierUpgraded = true;
     }
 
-    // Climb Spire Rank
-    const rankGain = opponent.isBoss ? 1400 : 180 + nextStreak * 65;
+    // Climb Spire Rank across 50 strata
+    const rankGain = opponent.isBoss ? 520 : 120 + nextStreak * 45;
     nextSave.spireRank = Math.max(
       opponent.isBoss && save.currentStratum === STRATA.length ? 1 : 2,
       save.spireRank - rankGain
@@ -680,35 +688,249 @@ export function unlockOrEquipEmeraldItem(
   };
 }
 
+export function unlockOrEquipTacticalRelic(
+  save: PlayerSaveData,
+  relicId: TacticalRelicId
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const currentUnlocked: TacticalRelicId[] = Array.isArray(save.unlockedRelics)
+    ? [...save.unlockedRelics]
+    : [];
+  if (save.hasInvisibilityCloak && !currentUnlocked.includes('cloak')) {
+    currentUnlocked.push('cloak');
+  }
+  const currentEquipped: TacticalRelicId =
+    save.equippedRelic && save.equippedRelic !== 'none'
+      ? save.equippedRelic
+      : save.cloakEquipped
+      ? 'cloak'
+      : 'none';
+
+  if (relicId === 'none') {
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedRelics: currentUnlocked,
+        equippedRelic: 'none',
+        hasInvisibilityCloak: currentUnlocked.includes('cloak'),
+        cloakEquipped: false,
+      },
+    };
+  }
+
+  const def = TACTICAL_RELICS.find((r) => r.id === relicId);
+  if (!def) {
+    return { ok: false, nextSave: save, reason: 'Unknown Tactical Relic' };
+  }
+
+  if (currentUnlocked.includes(relicId)) {
+    const nextEquipped: TacticalRelicId = currentEquipped === relicId ? 'none' : relicId;
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedRelics: currentUnlocked,
+        equippedRelic: nextEquipped,
+        hasInvisibilityCloak: currentUnlocked.includes('cloak'),
+        cloakEquipped: nextEquipped === 'cloak',
+      },
+    };
+  }
+
+  if ((save.emeralds ?? 0) < def.emeraldCost) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${def.emeraldCost} Emeralds (Defeat Spire Bosses)`,
+    };
+  }
+
+  const nextUnlocked: TacticalRelicId[] = [...currentUnlocked, relicId];
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      emeralds: (save.emeralds ?? 0) - def.emeraldCost,
+      unlockedRelics: nextUnlocked,
+      equippedRelic: relicId,
+      hasInvisibilityCloak: nextUnlocked.includes('cloak'),
+      cloakEquipped: relicId === 'cloak',
+    },
+  };
+}
+
 export function unlockOrToggleInvisibilityCloak(save: PlayerSaveData): {
   ok: boolean;
   nextSave: PlayerSaveData;
   reason?: string;
 } {
-  if (save.hasInvisibilityCloak) {
+  return unlockOrEquipTacticalRelic(save, 'cloak');
+}
+
+export function sanitizeCallsignHandle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^@+/, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 16);
+}
+
+export function completeAccountOnboarding(
+  save: PlayerSaveData,
+  input: { handle: string; birthYear: number; gender: FighterGender }
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const cleanHandle = sanitizeCallsignHandle(input.handle);
+  if (cleanHandle.length < 2) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: 'Account name must be at least 2 letters or numbers.',
+    };
+  }
+  const maxYear = new Date().getFullYear();
+  const yearNum = Math.round(Number(input.birthYear));
+  if (!Number.isFinite(yearNum) || yearNum < 1920 || yearNum > maxYear) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Enter a valid year of birth between 1920 and ${maxYear}.`,
+    };
+  }
+  const gender: FighterGender = input.gender === 'girl' ? 'girl' : 'boy';
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      handle: cleanHandle,
+      birthYear: yearNum,
+      gender,
+      hasCompletedOnboarding: true,
+    },
+  };
+}
+
+export function updatePlayerGender(
+  save: PlayerSaveData,
+  gender: FighterGender
+): PlayerSaveData {
+  return {
+    ...save,
+    gender: gender === 'girl' ? 'girl' : 'boy',
+  };
+}
+
+export function unlockOrEquipPremadeSkin(
+  save: PlayerSaveData,
+  skinId: PremadeSkinId
+): { ok: boolean; nextSave: PlayerSaveData; reason?: string } {
+  const unlockedList: PremadeSkinId[] = Array.isArray(save.unlockedPremadeSkins)
+    ? [...save.unlockedPremadeSkins]
+    : ['none'];
+
+  if (skinId === 'none') {
     return {
       ok: true,
       nextSave: {
         ...save,
-        cloakEquipped: !save.cloakEquipped,
+        unlockedPremadeSkins: unlockedList,
+        premadeSkin: 'none',
       },
     };
   }
-  if ((save.emeralds ?? 0) < INVISIBILITY_CLOAK_COST) {
+
+  const def = PREMADE_SKINS.find((s) => s.id === skinId);
+  if (!def) {
+    return { ok: false, nextSave: save, reason: 'Unknown character skin' };
+  }
+
+  if (unlockedList.includes(skinId)) {
+    const nextSkin: PremadeSkinId =
+      save.premadeSkin === skinId && !save.customSkinEquipped ? 'none' : skinId;
+    return {
+      ok: true,
+      nextSave: {
+        ...save,
+        unlockedPremadeSkins: unlockedList,
+        premadeSkin: nextSkin,
+        customSkinEquipped: nextSkin === 'none' ? save.customSkinEquipped : false,
+      },
+    };
+  }
+
+  if (save.safeCreds < def.cost) {
     return {
       ok: false,
       nextSave: save,
-      reason: `Need ${INVISIBILITY_CLOAK_COST} Emeralds`,
+      reason: `Need ${def.cost.toLocaleString()} Safe Creds`,
+    };
+  }
+
+  return {
+    ok: true,
+    nextSave: {
+      ...save,
+      safeCreds: save.safeCreds - def.cost,
+      unlockedPremadeSkins: [...unlockedList, skinId],
+      premadeSkin: skinId,
+      customSkinEquipped: false,
+    },
+  };
+}
+
+export function unlockCustomSkinStudio(save: PlayerSaveData): {
+  ok: boolean;
+  nextSave: PlayerSaveData;
+  reason?: string;
+} {
+  if (save.hasCustomSkinStudio) {
+    return { ok: true, nextSave: save };
+  }
+  if (save.safeCreds < CUSTOM_SKIN_STUDIO_COST) {
+    return {
+      ok: false,
+      nextSave: save,
+      reason: `Need ${CUSTOM_SKIN_STUDIO_COST.toLocaleString()} Safe Creds to unlock Custom Skin Studio`,
     };
   }
   return {
     ok: true,
     nextSave: {
       ...save,
-      emeralds: (save.emeralds ?? 0) - INVISIBILITY_CLOAK_COST,
-      hasInvisibilityCloak: true,
-      cloakEquipped: true,
+      safeCreds: save.safeCreds - CUSTOM_SKIN_STUDIO_COST,
+      hasCustomSkinStudio: true,
+      customSkin: save.customSkin ?? { ...DEFAULT_CUSTOM_SKIN },
+      customSkinEquipped: true,
+      premadeSkin: 'none',
     },
+  };
+}
+
+export function saveCustomSkinDesign(
+  save: PlayerSaveData,
+  design: CustomSkinDesign,
+  equip: boolean = true
+): PlayerSaveData {
+  const canEquip = equip && save.hasCustomSkinStudio;
+  return {
+    ...save,
+    customSkin: { ...design },
+    customSkinEquipped: canEquip ? true : save.customSkinEquipped,
+    premadeSkin: canEquip ? 'none' : save.premadeSkin,
+  };
+}
+
+export function toggleCustomSkinEquipped(
+  save: PlayerSaveData,
+  equipped: boolean
+): PlayerSaveData {
+  if (!save.hasCustomSkinStudio) return save;
+  return {
+    ...save,
+    customSkinEquipped: equipped,
+    premadeSkin: equipped ? 'none' : save.premadeSkin,
   };
 }
 
@@ -807,6 +1029,8 @@ export function encodeChallengeDNA(save: PlayerSaveData): string {
       save.appearance.weaponFx ?? 'none',
     ],
     ar: save.armorId,
+    gd: save.gender,
+    ps: save.premadeSkin !== 'none' ? save.premadeSkin : undefined,
     fc: save.friendCode || undefined,
     pid: save.playerId || undefined,
   };
@@ -896,6 +1120,8 @@ export function decodeChallengeDNA(encodedOrUrl: string): RivalFighter | null {
       accentColor: appearance.accentColor,
       appearance,
       armorId,
+      gender: dna.gd === 'girl' ? 'girl' : 'boy',
+      premadeSkin: dna.ps ?? 'none',
       friendCode: typeof dna.fc === 'string' ? dna.fc : undefined,
       playerId: typeof dna.pid === 'string' ? dna.pid : undefined,
       isFriendChallenge: true,
@@ -1224,7 +1450,7 @@ export function pickDisguisedOnlineOpponent(
     handle: `@${rawHandle}`,
     title,
     stratumId: clamp(stratumId, 1, STRATA.length),
-    rankPosition: Math.max(120, Math.round(24000 - stratumId * 2800 + (Math.random() - 0.5) * 1800)),
+    rankPosition: Math.max(80, Math.round(24800 - clamp(stratumId, 1, STRATA.length) * 480 + (Math.random() - 0.5) * 1400)),
     rigId,
     tuning: {
       centerOfGravity: Math.round(30 + Math.random() * 45),

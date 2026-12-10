@@ -69,10 +69,10 @@ export const GiftRevealModal: React.FC<GiftRevealModalProps> = ({
   return (
     <div
       data-testid="gift-reveal-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#05070B]/90"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#05070B]/90 animate-spire-backdrop"
     >
       {!unwrapped ? (
-        <div className="w-full max-w-md bg-[#131720] border border-amber-400/50 rounded-md p-6 shadow-2xl text-center space-y-5">
+        <div className="w-full max-w-md bg-[#131720] border border-amber-400/50 rounded-md p-6 shadow-2xl text-center space-y-5 animate-spire-modal">
           <div className="space-y-1">
             <div className="text-xs font-mono-tabular uppercase tracking-widest text-amber-400 font-bold">
               GIFT DELIVERY FOR {save.handle}
@@ -161,7 +161,7 @@ export const GiftRevealModal: React.FC<GiftRevealModalProps> = ({
           </p>
         </div>
       ) : (
-        <div className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#131720] border border-amber-400/50 rounded-md shadow-2xl overflow-hidden">
+        <div className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#131720] border border-amber-400/50 rounded-md shadow-2xl overflow-hidden animate-spire-modal">
           <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4">
             <div>
               <div className="text-xs font-mono-tabular text-emerald-400 font-bold">

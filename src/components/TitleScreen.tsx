@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { OVERLORD_HANDLE, RIG_DEFINITIONS, STRATA } from '../game/constants';
 import { getStratum } from '../game/rules';
 import type { PlayerSaveData } from '../game/types';
+import { FighterAvatar } from './FighterAvatar';
 import { VolumeControl } from './VolumeControl';
 
 export type PhoneModePref = 'auto' | 'on' | 'off';
@@ -18,6 +19,7 @@ interface TitleScreenProps {
   onToggleMute: () => void;
   onChangeVolume: (vol: number) => void;
   onStartMatch: () => void;
+  onStartTutorial: () => void;
   onOpenQuickMatch: () => void;
   onOpenFriends: () => void;
   onOpenSpire: () => void;
@@ -37,6 +39,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   onChangeVolume,
   onStartMatch,
+  onStartTutorial,
   onOpenQuickMatch,
   onOpenFriends,
   onOpenSpire,
@@ -73,6 +76,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         {/* Top telemetry bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono-tabular text-slate-300/90">
           <div className="flex flex-wrap items-center gap-2">
+            <FighterAvatar
+              handle={save.handle}
+              gender={save.gender}
+              armorId={save.armorId}
+              appearance={save.appearance}
+              premadeSkin={save.premadeSkin}
+              customSkin={save.customSkin}
+              customSkinEquipped={save.customSkinEquipped}
+              cyberTier={save.lineage.cyberLimbTier}
+              scarsCount={save.lineage.scarsCount}
+              size={30}
+            />
             <span className="text-amber-400 font-bold">{save.handle}</span>
             <span aria-hidden="true">·</span>
             <span>Spire Rank #{save.spireRank.toLocaleString()}</span>
@@ -118,7 +133,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Main Asymmetric Left-Third Hero Lockup */}
-        <div className="max-w-xl my-auto py-6">
+        <div className="max-w-xl my-auto py-6 animate-spire-panel">
           <svg
             viewBox="0 0 460 118"
             className="w-full max-w-[440px] h-auto mb-4"
@@ -167,7 +182,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </svg>
 
           <p className="text-sm md:text-base text-slate-300 leading-relaxed mb-6 max-w-md">
-            Climb {STRATA.length} vertical strata from the Rust Pit to the Celestial Summit.
+            Climb {STRATA.length} vertical strata from the Rust Pit to the Eternity Apex Pinnacle.
             Tune your cybernetic rig, duel players or friends 1v1, and claim
             your place on the Overlord Throne.
           </p>
@@ -246,6 +261,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="px-4 py-2.5 bg-[#161B25]/95 hover:bg-[#1E2533] border border-white/15 text-slate-200 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap"
               >
                 Rig: {rig.name}
+              </button>
+
+              <button
+                type="button"
+                data-testid="title-tutorial-btn"
+                onClick={onStartTutorial}
+                className="px-4 py-2.5 bg-[#161B25]/95 hover:bg-[#1E2533] border border-sky-400/35 text-sky-300 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap"
+              >
+                AI Tutorial
               </button>
             </div>
           </div>
@@ -333,7 +357,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <span className="text-sky-300 font-bold">Spacebar</span>
                 </div>
                 <div className="flex items-center justify-between py-1.5 border-b border-white/5">
-                  <span className="text-slate-300">Invisibility Cloak (5s True Stealth)</span>
+                  <span className="text-slate-300">Tactical Relic (Cloak / Heal / Shield / Nova)</span>
                   <span className="text-emerald-300 font-bold">E Key (Once/Match)</span>
                 </div>
                 <div className="flex items-center justify-between py-1.5">
@@ -386,10 +410,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-[#131720] border border-white/10 rounded-md p-4 space-y-1.5">
               <div className="text-xs font-mono-tabular font-bold text-amber-400">
-                PORTALS &amp; MULTI-FLOOR MAPS
+                PORTALS &amp; {STRATA.length} SPIRE STRATA
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Higher Spire strata add up to 5 vertical floors and glowing Warp Portals. Walk or leap into any portal to teleport across upper catwalks and dodge corners.
+                Higher Spire strata climb up to 6 vertical floors with glowing Warp Portals. Walk or leap into any portal to teleport across upper catwalks and dodge corners.
               </p>
             </div>
             <div className="bg-[#131720] border border-white/10 rounded-md p-4 space-y-1.5">
@@ -402,10 +426,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
             <div className="bg-[#131720] border border-white/10 rounded-md p-4 space-y-1.5">
               <div className="text-xs font-mono-tabular font-bold text-emerald-400">
-                BOSS EMERALDS &amp; CLOAK
+                BOSS EMERALDS &amp; RELICS
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Defeating Spire Bosses awards Emeralds (◈) for the Emerald Vault: spray-painted armor skins, hair, face masks, companion pets, and the 5-second Invisibility Cloak.
+                Defeating Spire Bosses awards Emeralds (◈) for the Emerald Vault: spray-painted armor skins, hair, face masks, pets, and active Tactical Relics (Cloak, Self-Heal, Shield, Overdrive &amp; Nova).
               </p>
             </div>
           </div>

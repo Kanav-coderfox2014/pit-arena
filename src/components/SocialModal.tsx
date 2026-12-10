@@ -19,6 +19,7 @@ import type {
   RivalFighter,
 } from '../game/types';
 import { copyTextReliable } from '../utils/clipboard';
+import { FighterAvatar } from './FighterAvatar';
 
 interface SocialModalProps {
   initialTab: 'quickmatch' | 'friends';
@@ -68,6 +69,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'quickmatch' | 'friends'>(initialTab);
   const [selectedArenaId, setSelectedArenaId] = useState<number>(save.currentStratum || 1);
+  const [arenaSearch, setArenaSearch] = useState('');
   const [friendQuery, setFriendQuery] = useState('');
   const [friendFeedback, setFriendFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [addingFriend, setAddingFriend] = useState(false);
@@ -178,38 +180,51 @@ export const SocialModal: React.FC<SocialModalProps> = ({
         key={friend.playerId}
         className="bg-[#0B0D11] border border-white/10 rounded p-3 flex flex-wrap items-center justify-between gap-3"
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className={`w-2 h-2 rounded-xs shrink-0 ${
-                inMatch
-                  ? 'bg-amber-400'
-                  : isOnline
-                  ? 'bg-emerald-400'
-                  : 'bg-slate-600'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="font-display font-bold text-lg text-slate-100 truncate">
-              {live?.handle ?? friend.handle}
-            </span>
-            <span className="text-[11px] font-mono-tabular text-slate-400">
-              {friend.friendCode}
-            </span>
-            <span
-              className={`text-[10px] font-mono-tabular font-bold uppercase ${
-                inMatch
-                  ? 'text-amber-400'
-                  : isOnline
-                  ? 'text-emerald-400'
-                  : 'text-slate-500'
-              }`}
-            >
-              {inMatch ? 'In Match' : isOnline ? 'Online' : 'Offline'}
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-400 font-mono-tabular pl-4">
-            {rigName} · {armorName} · Rank #{(live?.spireRank ?? friend.spireRank).toLocaleString()}
+        <div className="flex items-center gap-3 min-w-0">
+          <FighterAvatar
+            handle={live?.handle ?? friend.handle}
+            gender={live?.gender ?? friend.gender ?? 'boy'}
+            armorId={live?.armorId ?? friend.armorId}
+            appearance={live?.appearance ?? friend.appearance}
+            premadeSkin={live?.premadeSkin ?? friend.premadeSkin ?? 'none'}
+            customSkin={live?.customSkin ?? friend.customSkin}
+            customSkinEquipped={live?.customSkinEquipped ?? friend.customSkinEquipped ?? false}
+            isOnline={isOnline}
+            size={46}
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-xs shrink-0 ${
+                  inMatch
+                    ? 'bg-amber-400'
+                    : isOnline
+                    ? 'bg-emerald-400'
+                    : 'bg-slate-600'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="font-display font-bold text-lg text-slate-100 truncate">
+                {live?.handle ?? friend.handle}
+              </span>
+              <span className="text-[11px] font-mono-tabular text-slate-400">
+                {friend.friendCode}
+              </span>
+              <span
+                className={`text-[10px] font-mono-tabular font-bold uppercase ${
+                  inMatch
+                    ? 'text-amber-400'
+                    : isOnline
+                    ? 'text-emerald-400'
+                    : 'text-slate-500'
+                }`}
+              >
+                {inMatch ? 'In Match' : isOnline ? 'Online' : 'Offline'}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono-tabular">
+              {rigName} · {armorName} · Rank #{(live?.spireRank ?? friend.spireRank).toLocaleString()}
+            </div>
           </div>
         </div>
 
@@ -269,8 +284,8 @@ export const SocialModal: React.FC<SocialModalProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#07090D]/85">
-      <div className="w-full max-w-3xl max-h-full flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#07090D]/85 animate-spire-backdrop">
+      <div className="w-full max-w-3xl max-h-full flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden animate-spire-modal">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div>
@@ -385,7 +400,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
           )}
 
           {tab === 'quickmatch' ? (
-            <div className="space-y-5">
+            <div key="quickmatch" className="space-y-5 animate-spire-panel">
               {/* Quick Match Card */}
               <div className="bg-[#0B0D11] border border-white/15 rounded p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -508,7 +523,7 @@ export const SocialModal: React.FC<SocialModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div key="friends" className="space-y-5 animate-spire-panel">
               {/* Your Friend Code & Share Bar */}
               <div className="bg-[#0B0D11] border border-white/15 rounded p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -581,17 +596,27 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-mono-tabular uppercase tracking-wider text-slate-200 font-semibold">
-                      Pick Arena Map for 1v1 Me Challenges
+                      Pick Arena Map for 1v1 Me Challenges ({STRATA.length} Arenas)
                     </h3>
                     <p className="text-[11px] text-slate-400">
-                      Choose which arena background & layout you want when challenging a friend or online player.
+                      Choose which arena background &amp; layout you want when challenging a friend or online player.
                     </p>
                   </div>
-                  <span className="text-xs font-mono-tabular text-amber-400 font-semibold">
-                    {selectedArenaId === 0
-                      ? 'Random Arena'
-                      : `${getStratum(selectedArenaId).name}`}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={arenaSearch}
+                      onChange={(e) => setArenaSearch(e.target.value)}
+                      placeholder="Filter 50 arenas..."
+                      aria-label="Filter 50 arenas"
+                      className="w-36 bg-[#131720] border border-white/15 rounded px-2.5 py-1 text-[11px] font-mono-tabular text-slate-100 focus:outline-none focus:border-amber-400"
+                    />
+                    <span className="text-xs font-mono-tabular text-amber-400 font-semibold">
+                      {selectedArenaId === 0
+                        ? 'Random Arena'
+                        : `${getStratum(selectedArenaId).name}`}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
@@ -610,7 +635,14 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                     </div>
                   </button>
 
-                  {STRATA.map((s) => {
+                  {STRATA.filter((s) => {
+                    const q = arenaSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      s.name.toLowerCase().includes(q) ||
+                      String(s.id).includes(q)
+                    );
+                  }).map((s) => {
                     const active = selectedArenaId === s.id;
                     const isSaved = save.savedArenas.includes(s.id);
                     return (
@@ -688,18 +720,31 @@ export const SocialModal: React.FC<SocialModalProps> = ({
                         key={p.playerId}
                         className="bg-[#0B0D11] border border-white/10 rounded p-3 flex flex-wrap items-center justify-between gap-3"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-xs bg-emerald-400 shrink-0" />
-                            <span className="font-display font-bold text-lg text-slate-100">
-                              {p.handle}
-                            </span>
-                            <span className="text-[11px] font-mono-tabular text-slate-400">
-                              {p.friendCode}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 font-mono-tabular pl-4">
-                            {RIG_DEFINITIONS[p.rigId]?.name} · Rank #{p.spireRank.toLocaleString()}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <FighterAvatar
+                            handle={p.handle}
+                            gender={p.gender ?? 'boy'}
+                            armorId={p.armorId}
+                            appearance={p.appearance}
+                            premadeSkin={p.premadeSkin ?? 'none'}
+                            customSkin={p.customSkin}
+                            customSkinEquipped={p.customSkinEquipped ?? false}
+                            isOnline
+                            size={44}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="w-2 h-2 rounded-xs bg-emerald-400 shrink-0" />
+                              <span className="font-display font-bold text-lg text-slate-100 truncate">
+                                {p.handle}
+                              </span>
+                              <span className="text-[11px] font-mono-tabular text-slate-400">
+                                {p.friendCode}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono-tabular">
+                              {RIG_DEFINITIONS[p.rigId]?.name} · Rank #{p.spireRank.toLocaleString()}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">

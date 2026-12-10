@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ARMOR_DEFINITIONS, BOSS_CONTRACT_REQUIRED_WINS, STRATA } from '../game/constants';
+import {
+  ARMOR_DEFINITIONS,
+  BOSS_CONTRACT_REQUIRED_WINS,
+  STRATA,
+  TACTICAL_RELICS,
+} from '../game/constants';
 import { getStratum, getStreakMultiplier } from '../game/rules';
 import type { HudLiveState, PlayerSaveData } from '../game/types';
 import { VolumeControl } from './VolumeControl';
@@ -52,6 +57,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const playerTrailPct = Math.max(playerPct, Math.min(100, (playerTrailHp / hud.playerMaxHp) * 100));
   const oppPct = Math.max(0, Math.min(100, (hud.opponentHp / hud.opponentMaxHp) * 100));
   const oppTrailPct = Math.max(oppPct, Math.min(100, (oppTrailHp / hud.opponentMaxHp) * 100));
+  const activeRelicId =
+    hud.playerEquippedRelic !== 'none'
+      ? hud.playerEquippedRelic
+      : hud.playerHasCloak
+      ? 'cloak'
+      : 'none';
+  const activeRelicDef = TACTICAL_RELICS.find((r) => r.id === activeRelicId) ?? null;
+  const relicUsed = hud.playerRelicUsed || hud.playerCloakUsed;
+  const relicRemaining =
+    hud.playerRelicRemaining > 0 ? hud.playerRelicRemaining : hud.playerCloakRemaining;
 
   if (hud.isReplayMode) {
     return (
@@ -106,11 +121,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           {/* Vitality Bar with Delayed Damage Ghost Trail */}
           <div className="relative h-3 bg-[#090B10] border border-white/10 rounded-xs overflow-hidden mb-1.5">
             <div
-              className="absolute inset-0 origin-left bg-rose-400/65"
+              className="absolute inset-0 origin-left bg-rose-400/65 transition-transform duration-300 ease-out"
               style={{ transform: `scaleX(${playerTrailPct / 100})` }}
             />
             <div
-              className={`absolute inset-0 origin-left ${
+              className={`absolute inset-0 origin-left transition-transform duration-150 ease-out ${
                 playerPct <= 30 ? 'bg-rose-500' : 'bg-amber-500'
               }`}
               style={{ transform: `scaleX(${playerPct / 100})` }}
@@ -123,7 +138,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               <span className="text-slate-400">STM</span>
               <div className="h-1.5 flex-1 max-w-[100px] bg-[#090B10] rounded-xs overflow-hidden">
                 <div
-                  className="h-full bg-sky-400 origin-left"
+                  className="h-full bg-sky-400 origin-left transition-transform duration-100 ease-out"
                   style={{
                     transform: `scaleX(${Math.max(0, Math.min(1, hud.playerStamina / 100))})`,
                   }}
@@ -143,31 +158,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               )}
             </div>
             <div className="flex items-center gap-2">
-              {hud.playerHasCloak && (
+              {activeRelicDef && (
                 <button
                   type="button"
                   data-testid="hud-cloak-btn"
                   tabIndex={-1}
-                  disabled={hud.playerCloakUsed && hud.playerCloakRemaining <= 0}
+                  disabled={relicUsed && relicRemaining <= 0}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     onTriggerCloak?.();
                   }}
                   className={`pointer-events-auto px-1.5 py-0.5 rounded-xs border text-[10px] font-mono-tabular font-bold transition-colors ${
-                    hud.playerCloakRemaining > 0
+                    relicRemaining > 0
                       ? 'bg-emerald-500 text-[#0B0D11] border-emerald-300'
-                      : hud.playerCloakUsed
+                      : relicUsed
                       ? 'bg-[#090B10] text-slate-500 border-white/10 cursor-not-allowed'
                       : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border-emerald-400/60 cursor-pointer'
                   }`}
                 >
-                  {hud.playerCloakRemaining > 0
-                    ? `CLOAK ${hud.playerCloakRemaining.toFixed(1)}s`
-                    : hud.playerCloakUsed
-                    ? 'CLOAK SPENT'
+                  {relicRemaining > 0
+                    ? `${activeRelicDef.shortLabel} ${relicRemaining.toFixed(1)}s`
+                    : relicUsed
+                    ? `${activeRelicDef.shortLabel} SPENT`
                     : touchControlsActive
-                    ? 'CLOAK READY'
-                    : 'CLOAK [E] READY'}
+                    ? `${activeRelicDef.shortLabel} READY`
+                    : `${activeRelicDef.shortLabel} [E] READY`}
                 </button>
               )}
               <span
@@ -220,11 +235,11 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
             <div className="relative h-3 bg-[#090B10] border border-white/10 rounded-xs overflow-hidden mb-1.5">
               <div
-                className="absolute inset-0 origin-right bg-amber-300/60"
+                className="absolute inset-0 origin-right bg-amber-300/60 transition-transform duration-300 ease-out"
                 style={{ transform: `scaleX(${oppTrailPct / 100})` }}
               />
               <div
-                className="absolute inset-0 origin-right bg-rose-500"
+                className="absolute inset-0 origin-right bg-rose-500 transition-transform duration-150 ease-out"
                 style={{ transform: `scaleX(${oppPct / 100})` }}
               />
             </div>
@@ -310,7 +325,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Transient Combat Banner (3 / 2 / 1 / GO! / KO) */}
       {hud.combatBanner && (
-        <div className="mt-4 mb-auto text-center pointer-events-none">
+        <div key={hud.combatBanner} className="mt-4 mb-auto text-center pointer-events-none animate-spire-banner">
           {hud.combatBanner === '3' ||
           hud.combatBanner === '2' ||
           hud.combatBanner === '1' ||
@@ -359,7 +374,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         ) : !touchControlsActive ? (
           <div className="hidden sm:block">
             A/D Move · W Jump · S Drop · J Strike · K Kick · L Dash · Space Parry
-            {hud.playerHasCloak ? ' · E Cloak' : ''}
+            {activeRelicDef ? ` · E ${activeRelicDef.shortLabel}` : ''}
           </div>
         ) : null}
       </div>

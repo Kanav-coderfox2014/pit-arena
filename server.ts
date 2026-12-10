@@ -99,6 +99,10 @@ function broadcastPresence(): void {
       spireRank: client.profile.spireRank,
       status: client.status,
       appearance: client.profile.appearance,
+      gender: client.profile.gender ?? 'boy',
+      premadeSkin: client.profile.premadeSkin ?? 'none',
+      customSkin: client.profile.customSkin,
+      customSkinEquipped: Boolean(client.profile.customSkinEquipped),
     });
   }
   for (const client of clientsByPlayerId.values()) {
