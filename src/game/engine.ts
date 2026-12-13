@@ -168,13 +168,14 @@ export interface EngineCallbacks {
     parriesLanded: number;
     koMethod: 'strike' | 'kick' | 'hazard' | 'parry_counter' | 'timeout';
     matchHeuristics: Partial<HeuristicProfile>;
+    isLocal2P?: boolean;
   }) => void;
   onPauseToggle: () => void;
   onOnlineInput?: (matchId: string, input: OnlineCombatInput) => void;
   onTutorialAction?: (action: TutorialActionKey) => void;
 }
 
-const ARENA_HALF_W = 460;
+const ARENA_HALF_W = 540;
 const GRAVITY_BASE = 1650;
 const PARTICLE_POOL_SIZE = 240;
 const CALLOUT_POOL_SIZE = 20;
@@ -235,6 +236,13 @@ export class ArenaEngine {
   private parryBufferTimer = 0;
   private prevJumpHeld = false;
 
+  private p2JumpBufferTimer = 0;
+  private p2StrikeBufferTimer = 0;
+  private p2KickBufferTimer = 0;
+  private p2DashBufferTimer = 0;
+  private p2ParryBufferTimer = 0;
+  private p2PrevJumpHeld = false;
+
   private sampleFrames = 0;
   private sampleApproachFrames = 0;
   private sampleJumps = 0;
@@ -260,6 +268,7 @@ export class ArenaEngine {
 
   private onlineMode = false;
   private tutorialMode = false;
+  private local2pMode = false;
   private preferredGender: FighterGender = 'boy';
   private onlineMatchId: string | null = null;
   private onlineYouPlayerId: string | null = null;
@@ -472,6 +481,12 @@ export class ArenaEngine {
     this.dashBufferTimer = 0;
     this.parryBufferTimer = 0;
     this.prevJumpHeld = false;
+    this.p2JumpBufferTimer = 0;
+    this.p2StrikeBufferTimer = 0;
+    this.p2KickBufferTimer = 0;
+    this.p2DashBufferTimer = 0;
+    this.p2ParryBufferTimer = 0;
+    this.p2PrevJumpHeld = false;
   }
 
   private handleContextMenu = (e: MouseEvent): void => {
@@ -490,7 +505,14 @@ export class ArenaEngine {
   }
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || this.replayPlaying || this.isCountdownLocked()) return;
+    if (
+      this.phase !== 'playing' ||
+      this.replayPlaying ||
+      this.isCountdownLocked() ||
+      this.local2pMode
+    ) {
+      return;
+    }
     if (this.onlineMode) {
       if (e.button === 0) {
         this.onlinePendingEdges.strikePressed = true;
@@ -522,7 +544,14 @@ export class ArenaEngine {
       }
 
       if (this.isCountdownLocked()) {
-        if (e.code === 'Space') e.preventDefault();
+        if (
+          e.code === 'Space' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'Enter'
+        ) {
+          e.preventDefault();
+        }
         return;
       }
 
@@ -547,6 +576,74 @@ export class ArenaEngine {
         }
         this.heldKeys.add(e.code);
         this.flushOnlineInput(true);
+        return;
+      }
+
+      if (this.local2pMode) {
+        if (
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight' ||
+          e.code === 'Space' ||
+          e.code === 'Enter'
+        ) {
+          e.preventDefault();
+        }
+        if (!e.repeat) {
+          // Player 1 (Left): A/D move, W jump, S drop, F strike, G kick, H/ShiftLeft dash, Space parry, E relic
+          if (e.code === 'KeyW') {
+            this.jumpBufferTimer = 0.14;
+          } else if (e.code === 'KeyS') {
+            if (this.player && this.player.y < -5 && this.player.grounded) {
+              this.player.dropThroughTimer = 0.22;
+              this.player.grounded = false;
+              this.player.y += 4;
+            }
+          } else if (e.code === 'KeyF') {
+            this.strikeBufferTimer = 0.14;
+          } else if (e.code === 'KeyG') {
+            this.kickBufferTimer = 0.14;
+          } else if (e.code === 'KeyH' || e.code === 'ShiftLeft') {
+            this.dashBufferTimer = 0.14;
+          } else if (e.code === 'Space') {
+            this.parryBufferTimer = 0.14;
+          } else if (e.code === 'KeyE') {
+            this.tryActivateRelic(this.player, this.opponent);
+          }
+
+          // Player 2 (Right): ArrowLeft/Right move, ArrowUp jump, ArrowDown drop,
+          // J/Comma/Numpad1 strike, K/Period/Numpad2 kick, L/ShiftRight/Numpad3 dash,
+          // Enter/Slash/Numpad0 parry, I/Backslash/NumpadDecimal relic
+          if (e.code === 'ArrowUp') {
+            this.p2JumpBufferTimer = 0.14;
+          } else if (e.code === 'ArrowDown') {
+            if (this.opponent && this.opponent.y < -5 && this.opponent.grounded) {
+              this.opponent.dropThroughTimer = 0.22;
+              this.opponent.grounded = false;
+              this.opponent.y += 4;
+            }
+          } else if (e.code === 'KeyJ' || e.code === 'Comma' || e.code === 'Numpad1') {
+            this.p2StrikeBufferTimer = 0.14;
+          } else if (e.code === 'KeyK' || e.code === 'Period' || e.code === 'Numpad2') {
+            this.p2KickBufferTimer = 0.14;
+          } else if (
+            e.code === 'KeyL' ||
+            e.code === 'ShiftRight' ||
+            e.code === 'Numpad3'
+          ) {
+            this.p2DashBufferTimer = 0.14;
+          } else if (e.code === 'Enter' || e.code === 'Slash' || e.code === 'Numpad0') {
+            this.p2ParryBufferTimer = 0.14;
+          } else if (
+            e.code === 'KeyI' ||
+            e.code === 'Backslash' ||
+            e.code === 'NumpadDecimal'
+          ) {
+            this.tryActivateRelic(this.opponent, this.player);
+          }
+        }
+        this.heldKeys.add(e.code);
         return;
       }
 
@@ -655,6 +752,7 @@ export class ArenaEngine {
     if (phase === 'title') {
       this.onlineMode = false;
       this.tutorialMode = false;
+      this.local2pMode = false;
       this.onlineMatchId = null;
       this.onlinePendingResult = null;
       this.replayPlaying = false;
@@ -664,6 +762,7 @@ export class ArenaEngine {
 
   public initExhibitionDuel(stratumId = 1, gender?: FighterGender): void {
     this.onlineMode = false;
+    this.local2pMode = false;
     this.onlineMatchId = null;
     if (gender) {
       this.preferredGender = gender;
@@ -683,7 +782,7 @@ export class ArenaEngine {
       scarsCount: 2,
       isBoss: false,
       isOverlord: false,
-      x: -200,
+      x: -220,
       facing: 1,
       hpRatio: 1,
       heuristic: leftTemplate.heuristic,
@@ -700,7 +799,7 @@ export class ArenaEngine {
       scarsCount: 3,
       isBoss: false,
       isOverlord: false,
-      x: 200,
+      x: 220,
       facing: -1,
       hpRatio: 1,
       heuristic: rightTemplate.heuristic,
@@ -717,6 +816,7 @@ export class ArenaEngine {
   public startMatch(save: PlayerSaveData, rival: RivalFighter): void {
     this.onlineMode = false;
     this.tutorialMode = false;
+    this.local2pMode = false;
     this.preferredGender = save.gender === 'girl' ? 'girl' : 'boy';
     this.onlineMatchId = null;
     this.onlinePendingResult = null;
@@ -777,7 +877,7 @@ export class ArenaEngine {
       scarsCount: save.lineage.scarsCount,
       isBoss: false,
       isOverlord: save.spireRank === 1,
-      x: -230,
+      x: -265,
       facing: 1,
       hpRatio: save.carriedHpRatio,
       heuristic: save.heuristic,
@@ -807,7 +907,7 @@ export class ArenaEngine {
       scarsCount: rival.scarsCount,
       isBoss: Boolean(rival.isBoss),
       isOverlord: rival.handle === OVERLORD_HANDLE,
-      x: 230,
+      x: 265,
       facing: -1,
       hpRatio: 1,
       heuristic: rival.heuristic,
@@ -828,9 +928,115 @@ export class ArenaEngine {
     this.emitHud();
   }
 
+  public startLocal2PMatch(save: PlayerSaveData): void {
+    this.onlineMode = false;
+    this.tutorialMode = false;
+    this.local2pMode = true;
+    this.preferredGender = save.gender === 'girl' ? 'girl' : 'boy';
+    this.onlineMatchId = null;
+    this.onlinePendingResult = null;
+    this.stratum = getStratum(save.currentStratum || 1);
+    this.phase = 'playing';
+    this.replayPlaying = false;
+    this.replayFrames = [];
+    this.matchTimeRemaining = ROUND_DURATION_SECONDS;
+    this.matchElapsed = 0;
+    this.koFinishDelay = 0;
+    this.matchResolved = false;
+    this.hazardTimer = 2.8;
+    this.hazardActiveWindow = 0;
+    this.healPickups = [];
+    this.healSpawnTimer = 6.0;
+    this.hitstopTimer = 0;
+    this.trauma = 0;
+    this.arenaTransitionAlpha = 0.85;
+    this.portalFlashAlpha = 0;
+    this.lastHudKey = '';
+    this.clearInputs();
+    this.clearParticles();
+
+    const p1Appearance = save.appearance ?? DEFAULT_APPEARANCE;
+    const p1Relic: TacticalRelicId =
+      save.equippedRelic && save.equippedRelic !== 'none'
+        ? save.equippedRelic
+        : save.hasInvisibilityCloak && save.cloakEquipped
+        ? 'cloak'
+        : 'none';
+
+    this.player = this.createActor({
+      isPlayer: true,
+      handle: save.handle,
+      title: `P1 · ${RIG_DEFINITIONS[save.rigId].name}`,
+      rigId: save.rigId,
+      armorId: save.armorId ?? 'none',
+      gender: save.gender ?? 'boy',
+      premadeSkin: save.premadeSkin ?? 'none',
+      customSkin: save.customSkin,
+      customSkinEquipped: Boolean(save.customSkinEquipped),
+      equippedRelic: p1Relic,
+      cloakEquipped: p1Relic === 'cloak',
+      tuning: save.tuning,
+      appearance: p1Appearance,
+      cyberTier: save.lineage.cyberLimbTier,
+      scarsCount: save.lineage.scarsCount,
+      isBoss: false,
+      isOverlord: false,
+      x: -265,
+      facing: 1,
+      hpRatio: 1,
+      heuristic: save.heuristic,
+    });
+
+    const p2Accent =
+      p1Appearance.accentColor.toUpperCase() === '#38BDF8' ? '#F43F5E' : '#38BDF8';
+    const p2Chassis =
+      p1Appearance.chassisColor.toUpperCase() === '#475569' ? '#E2E8F0' : '#475569';
+
+    this.opponent = this.createActor({
+      isPlayer: false,
+      handle: 'PLAYER 2',
+      title: `P2 · ${RIG_DEFINITIONS[save.rigId].name}`,
+      rigId: save.rigId,
+      armorId: save.armorId ?? 'none',
+      gender: save.gender ?? 'boy',
+      equippedRelic: p1Relic,
+      cloakEquipped: p1Relic === 'cloak',
+      tuning: save.tuning,
+      appearance: {
+        chassisColor: p2Chassis,
+        accentColor: p2Accent,
+        headgear: p1Appearance.headgear,
+        backGear: p1Appearance.backGear,
+        aura: p1Appearance.aura,
+        armorSkin: p1Appearance.armorSkin,
+        hairStyle: p1Appearance.hairStyle,
+        faceGear: p1Appearance.faceGear,
+        pet: p1Appearance.pet,
+        weaponFx: p1Appearance.weaponFx,
+      },
+      cyberTier: save.lineage.cyberLimbTier,
+      scarsCount: 0,
+      isBoss: false,
+      isOverlord: false,
+      x: 265,
+      facing: -1,
+      hpRatio: 1,
+      heuristic: save.heuristic,
+    });
+
+    this.crowdWatching = 2;
+    this.crowdBackingChallenger = 50;
+    this.countdownTimer = 3.0;
+    this.lastCountdownStep = 3;
+    this.showBanner('3', 1.15);
+    arenaAudio.playCountdownBeep(3);
+    this.emitHud();
+  }
+
   public startTutorialMatch(save: PlayerSaveData): void {
     this.onlineMode = false;
     this.tutorialMode = true;
+    this.local2pMode = false;
     const matchedGender: FighterGender = save.gender === 'girl' ? 'girl' : 'boy';
     this.preferredGender = matchedGender;
     this.onlineMatchId = null;
@@ -921,6 +1127,7 @@ export class ArenaEngine {
 
   public startOnlineMatch(youPlayerId: string, initialState: OnlineMatchSnapshot): void {
     this.onlineMode = true;
+    this.local2pMode = false;
     this.onlineMatchId = initialState.matchId;
     this.onlineYouPlayerId = youPlayerId;
     this.onlineLastEventSeq = 0;
@@ -1524,7 +1731,11 @@ export class ArenaEngine {
     this.opponent.relicTimer = Math.max(0, this.opponent.relicTimer - dt);
 
     this.processPlayerInput(dt);
-    this.updateAI(this.opponent, this.player, dt);
+    if (this.local2pMode) {
+      this.processPlayer2Input(dt);
+    } else {
+      this.updateAI(this.opponent, this.player, dt);
+    }
 
     this.stepActor(this.player, this.opponent, dt);
     this.stepActor(this.opponent, this.player, dt);
@@ -1562,9 +1773,15 @@ export class ArenaEngine {
 
     if (p.action === 'ko' || p.action === 'stunned') return;
 
-    const left = this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft');
-    const right = this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight');
-    const jumpHeld = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
+    const left = this.local2pMode
+      ? this.heldKeys.has('KeyA')
+      : this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft');
+    const right = this.local2pMode
+      ? this.heldKeys.has('KeyD')
+      : this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight');
+    const jumpHeld = this.local2pMode
+      ? this.heldKeys.has('KeyW')
+      : this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
     const moveDir: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
 
     this.sampleFrames++;
@@ -1625,6 +1842,74 @@ export class ArenaEngine {
       this.startAttack(p, 'strike');
       this.sampleStrikes++;
       if (this.tutorialMode) this.callbacks.onTutorialAction?.('strike');
+    }
+  }
+
+  private processPlayer2Input(dt: number): void {
+    const p2 = this.opponent;
+    this.p2JumpBufferTimer = Math.max(0, this.p2JumpBufferTimer - dt);
+    this.p2StrikeBufferTimer = Math.max(0, this.p2StrikeBufferTimer - dt);
+    this.p2KickBufferTimer = Math.max(0, this.p2KickBufferTimer - dt);
+    this.p2DashBufferTimer = Math.max(0, this.p2DashBufferTimer - dt);
+    this.p2ParryBufferTimer = Math.max(0, this.p2ParryBufferTimer - dt);
+
+    if (p2.action === 'ko' || p2.action === 'stunned') return;
+
+    const left = this.heldKeys.has('ArrowLeft');
+    const right = this.heldKeys.has('ArrowRight');
+    const jumpHeld = this.heldKeys.has('ArrowUp');
+    const moveDir: -1 | 0 | 1 = left && !right ? -1 : right && !left ? 1 : 0;
+
+    if (p2.action === 'idle' || p2.action === 'strike' || p2.action === 'kick') {
+      const control = p2.grounded ? 1 : p2.stats.airControl;
+      const driveBoost = p2.equippedRelic === 'hyper_overdrive' && p2.relicTimer > 0 ? 1.28 : 1;
+      const targetVx = moveDir * p2.stats.moveSpeed * driveBoost;
+      const accel = (this.stratum.hazard === 'neon_ice' ? 8.5 : 16) * control;
+      p2.vx += (targetVx - p2.vx) * Math.min(1, accel * dt);
+
+      if (moveDir !== 0 && p2.action === 'idle') {
+        p2.facing = moveDir;
+      }
+    }
+
+    if (this.p2PrevJumpHeld && !jumpHeld && p2.vy < -180) {
+      p2.vy *= 0.48;
+    }
+    this.p2PrevJumpHeld = jumpHeld;
+
+    if (
+      this.p2JumpBufferTimer > 0 &&
+      (p2.grounded || p2.coyoteTimer > 0) &&
+      p2.action !== 'dash'
+    ) {
+      this.p2JumpBufferTimer = 0;
+      const jumpBoost = p2.equippedRelic === 'hyper_overdrive' && p2.relicTimer > 0 ? 1.15 : 1;
+      p2.vy = -p2.stats.jumpForce * jumpBoost;
+      p2.grounded = false;
+      p2.coyoteTimer = 0;
+      p2.scaleX = 0.82;
+      p2.scaleY = 1.2;
+      this.spawnDustBurst(p2.x, p2.y, 5);
+      arenaAudio.playJump();
+    }
+
+    if (this.p2ParryBufferTimer > 0 && p2.action === 'idle' && p2.stamina >= 20) {
+      this.p2ParryBufferTimer = 0;
+      this.startParry(p2);
+    } else if (this.p2DashBufferTimer > 0 && p2.action === 'idle' && p2.stamina >= 22) {
+      this.p2DashBufferTimer = 0;
+      const dir = moveDir !== 0 ? moveDir : p2.facing;
+      this.startDash(p2, dir);
+    } else if (this.p2KickBufferTimer > 0 && p2.action === 'idle' && p2.attackCooldown <= 0) {
+      this.p2KickBufferTimer = 0;
+      this.startAttack(p2, 'kick');
+    } else if (
+      this.p2StrikeBufferTimer > 0 &&
+      p2.action === 'idle' &&
+      p2.attackCooldown <= 0
+    ) {
+      this.p2StrikeBufferTimer = 0;
+      this.startAttack(p2, 'strike');
     }
   }
 
@@ -2287,6 +2572,7 @@ export class ArenaEngine {
       parriesLanded: this.player.parriesLanded,
       koMethod: isTimeout ? 'timeout' : this.opponent.lastHitMethod,
       matchHeuristics,
+      isLocal2P: this.local2pMode,
     });
   }
 
@@ -2323,7 +2609,7 @@ export class ArenaEngine {
       this.replayFrames.length > 0
         ? Math.round((this.replayIndex / this.replayFrames.length) * 100)
         : 0;
-    const key = `${pHp}|${this.player.maxHp}|${oHp}|${this.opponent.maxHp}|${pStm}|${parryReady}|${armorBroken}|${this.player.equippedRelic}|${this.player.relicUsed}|${relicRemaining}|${this.player.cloakEquipped}|${this.player.cloakUsed}|${cloakRemaining}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.stratum.name}|${this.replayPlaying}|${replayPct}`;
+    const key = `${pHp}|${this.player.maxHp}|${oHp}|${this.opponent.maxHp}|${pStm}|${parryReady}|${armorBroken}|${this.player.equippedRelic}|${this.player.relicUsed}|${relicRemaining}|${this.player.cloakEquipped}|${this.player.cloakUsed}|${cloakRemaining}|${timer}|${this.player.comboHits}|${this.combatBanner ?? ''}|${this.stratum.name}|${this.local2pMode}|${this.replayPlaying}|${replayPct}`;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
 
@@ -2352,6 +2638,8 @@ export class ArenaEngine {
       combatBanner: this.combatBanner,
       arenaName: this.stratum.name,
       isTutorial: this.tutorialMode,
+      isLocal2P: this.local2pMode,
+      player1Handle: this.player.handle,
       isReplayMode: this.replayPlaying,
       replayProgress:
         this.replayFrames.length > 0
@@ -2381,7 +2669,7 @@ export class ArenaEngine {
       ? 0.92
       : oppCloaked
       ? 1.02
-      : clamp(1.16 - spanX / 1550 - spanY / 900, 0.66, 1.12);
+      : clamp(1.16 - spanX / 1720 - spanY / 920, 0.62, 1.12);
 
     const posLerp = 1 - Math.exp(-8.5 * dt);
     const zoomLerp = 1 - Math.exp(-5.8 * dt);
@@ -2607,7 +2895,7 @@ export class ArenaEngine {
     const shakeMag = trauma * trauma * 16;
     const shakeX = (Math.random() * 2 - 1) * shakeMag;
     const shakeY = (Math.random() * 2 - 1) * shakeMag;
-    const responsiveScale = Math.min(w / 1060, h / 620) * camZoom;
+    const responsiveScale = Math.min(w / 1180, h / 670) * camZoom;
 
     ctx.save();
     ctx.translate(w * 0.5 + shakeX, h * 0.72 + shakeY);
@@ -2619,23 +2907,35 @@ export class ArenaEngine {
     this.renderHealPickups(ctx);
 
     const oppHidden =
-      this.phase === 'playing' && !this.replayPlaying && this.opponent.cloakTimer > 0;
+      this.phase === 'playing' &&
+      !this.replayPlaying &&
+      !this.local2pMode &&
+      this.opponent.cloakTimer > 0;
+    const oppStealthLocal =
+      this.phase === 'playing' &&
+      !this.replayPlaying &&
+      this.local2pMode &&
+      this.opponent.cloakTimer > 0;
     const playerStealth =
       this.phase === 'playing' && !this.replayPlaying && this.player.cloakTimer > 0;
 
     if (!oppHidden) {
-      drawArticulatedFighter(ctx, oSnap, {
-        showTag: this.phase === 'playing' && !this.replayPlaying,
-        tagText: oSnap.handle,
-        timeSec: this.animClock,
-      });
+      drawArticulatedFighter(
+        ctx,
+        oppStealthLocal ? { ...oSnap, isStealthOwner: true } : oSnap,
+        {
+          showTag: this.phase === 'playing' && !this.replayPlaying && !oppStealthLocal,
+          tagText: this.local2pMode ? 'P2' : oSnap.handle,
+          timeSec: this.animClock,
+        }
+      );
     }
     drawArticulatedFighter(
       ctx,
       playerStealth ? { ...pSnap, isStealthOwner: true } : pSnap,
       {
         showTag: this.phase === 'playing' && !this.replayPlaying && !playerStealth,
-        tagText: 'YOU',
+        tagText: this.local2pMode ? 'P1' : 'YOU',
         timeSec: this.animClock,
       }
     );
@@ -3036,7 +3336,7 @@ export class ArenaEngine {
     ctx.strokeStyle = 'rgba(255,255,255,0.06)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    for (let x = -400; x <= 400; x += 80) {
+    for (let x = -480; x <= 480; x += 80) {
       ctx.moveTo(x, 4);
       ctx.lineTo(x, 44);
     }
@@ -3276,7 +3576,13 @@ export class ArenaEngine {
         ctx.fill();
       } else if (p.kind === 'afterimage') {
         ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - 4, p.y - 26, 8, 48);
+        ctx.beginPath();
+        ctx.moveTo(p.x - 10, p.y - 26);
+        ctx.lineTo(p.x + 4, p.y - 26);
+        ctx.lineTo(p.x + 10, p.y + 22);
+        ctx.lineTo(p.x - 4, p.y + 22);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillStyle = p.color;
         ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);

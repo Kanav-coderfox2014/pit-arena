@@ -22,7 +22,7 @@ import type {
 } from '../src/game/types.ts';
 import type { StoredPlayerProfile } from './store.ts';
 
-const ARENA_HALF_W = 470;
+const ARENA_HALF_W = 540;
 const GRAVITY_BASE = 1650;
 
 interface ServerActor {
@@ -164,8 +164,8 @@ export class MatchRoom {
     this.onMatchEnded = params.onMatchEnded;
 
     this.hazardTimer = this.stratum.hazard === 'steam_vents' ? 3.5 : 4.2;
-    this.p1 = this.createActor(params.player1, -230, 1);
-    this.p2 = this.createActor(params.player2, 230, -1);
+    this.p1 = this.createActor(params.player1, -265, 1);
+    this.p2 = this.createActor(params.player2, 265, -1);
   }
 
   private createActor(

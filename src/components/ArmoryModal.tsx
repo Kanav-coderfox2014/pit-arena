@@ -90,6 +90,10 @@ const ARMOR_ORDER: ArmorId[] = [
   'titanium_aegis',
   'obsidian_carapace',
   'sovereign_gold',
+  'paladin_aegis',
+  'plasma_drake',
+  'void_celestial',
+  'eternity_aegis',
 ];
 
 const PREVIEW_POSES: { id: FighterActionKind; label: string }[] = [
@@ -398,7 +402,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090D]/85 animate-spire-backdrop">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden animate-spire-modal">
+      <div className="w-full max-w-6xl max-h-[90vh] flex flex-col bg-[#131720] border border-white/15 rounded-md shadow-2xl overflow-hidden animate-spire-modal">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div>
@@ -791,7 +795,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             </div>
           </div>
         ) : activeTab === 'armor' ? (
-          <div key="tab-armor" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 animate-spire-panel">
+          <div key="tab-armor" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 animate-spire-panel">
             {/* Left Column: Live Armor Preview & Shatter Inspector */}
             <div className="space-y-4">
               <div className="bg-[#0B0D11] border border-white/10 rounded p-3 space-y-2.5">
@@ -903,7 +907,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                         onClick={() => onSelectOrUnlockArmor(id)}
                         className="flex-1 min-w-0 text-left p-3.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                           <div className="flex items-center gap-2.5 min-w-0">
                             {/* Dual Material Swatch */}
                             <span
@@ -920,10 +924,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                               />
                             </span>
                             <div className="flex flex-wrap items-baseline gap-x-2 min-w-0">
-                              <span className="font-display font-bold text-xl text-slate-100 whitespace-nowrap">
+                              <span className="font-display font-bold text-lg text-slate-100">
                                 {armor.name}
                               </span>
-                              <span className="text-xs font-mono-tabular text-slate-400 truncate">
+                              <span className="text-xs font-mono-tabular text-slate-400">
                                 · {armor.material}
                               </span>
                             </div>
@@ -1000,7 +1004,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             TACTICAL_RELICS.find((r) => r.id === equippedRelicId) ?? null;
 
           return (
-          <div key="tab-emeralds" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 animate-spire-panel">
+          <div key="tab-emeralds" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 animate-spire-panel">
             {/* Left Column: Live Emerald Preview & Equipped Relic Status */}
             <div className="space-y-4 lg:sticky lg:top-0 self-start">
               <div className="bg-[#0B0D11] border border-emerald-500/35 rounded p-3 space-y-2.5">
@@ -1286,7 +1290,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           </div>
           );
         })() : (
-          <div key="tab-appearance" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 animate-spire-panel">
+          <div key="tab-appearance" className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 animate-spire-panel">
             {/* Left Column: Live Fighter Preview & Colors */}
             <div className="space-y-4">
               <div className="bg-[#0B0D11] border border-white/10 rounded p-3 space-y-2.5">
@@ -1341,7 +1345,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                     {save.appearance.chassisColor}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5">
                   {CHASSIS_COLOR_PRESETS.map((preset) => {
                     const key = `chassis:${preset.hex.toUpperCase()}`;
                     const unlocked =
@@ -1428,7 +1432,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                     {save.appearance.accentColor}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5">
                   {ACCENT_COLOR_PRESETS.map((preset) => {
                     const key = `accent:${preset.hex.toUpperCase()}`;
                     const unlocked =

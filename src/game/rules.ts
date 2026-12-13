@@ -134,21 +134,50 @@ export function pickStratumOpponent(
         chassisColor: stratum.id >= 8 ? '#E2E8F0' : stratum.id >= 6 ? '#FDE68A' : '#475569',
         accentColor: stratum.accentHex,
         headgear:
-          stratum.id >= 10 || stratum.id === 7
+          stratum.id >= 42
+            ? 'astral_antlers'
+            : stratum.id >= 26
+            ? 'oni_visor_crest'
+            : stratum.id >= 10 || stratum.id === 7
             ? 'spire_crown'
             : stratum.id >= 4
             ? 'samurai_crest'
             : 'horned_helm',
         backGear:
-          stratum.id >= 5
+          stratum.id >= 40
+            ? 'phoenix_plumes'
+            : stratum.id >= 24
+            ? 'shadow_scythes'
+            : stratum.id >= 14
+            ? 'volt_pack'
+            : stratum.id >= 5
             ? 'jet_wings'
             : stratum.id >= 3
             ? 'plasma_thrusters'
             : 'spiked_mantle',
-        aura: stratum.id >= 6 ? 'void_ring' : stratum.id >= 3 ? 'arc_static' : 'ember_sparks',
+        aura:
+          stratum.id >= 40
+            ? 'starlight_field'
+            : stratum.id >= 25
+            ? 'crimson_flames'
+            : stratum.id >= 15
+            ? 'emerald_orbit'
+            : stratum.id >= 6
+            ? 'void_ring'
+            : stratum.id >= 3
+            ? 'arc_static'
+            : 'ember_sparks',
       },
       armorId:
-        stratum.id >= 7
+        stratum.id >= 44
+          ? 'eternity_aegis'
+          : stratum.id >= 32
+          ? 'void_celestial'
+          : stratum.id >= 22
+          ? 'plasma_drake'
+          : stratum.id >= 14
+          ? 'paladin_aegis'
+          : stratum.id >= 7
           ? 'sovereign_gold'
           : stratum.id >= 5
           ? 'obsidian_carapace'

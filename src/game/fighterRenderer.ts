@@ -626,10 +626,15 @@ function drawOrthographicFighter(
       'back',
       timeSec
     );
-  } else if (f.backGear === 'jet_wings' || f.backGear === 'seraph_wings') {
+  } else if (f.backGear === 'jet_wings' || f.backGear === 'seraph_wings' || f.backGear === 'phoenix_plumes') {
     for (const dir of [-1, 1] as const) {
-      ctx.fillStyle = f.backGear === 'seraph_wings' ? `${accent}CC` : '#1E293B';
-      ctx.strokeStyle = accent;
+      ctx.fillStyle =
+        f.backGear === 'phoenix_plumes'
+          ? '#FB923CCC'
+          : f.backGear === 'seraph_wings'
+          ? `${accent}CC`
+          : '#1E293B';
+      ctx.strokeStyle = f.backGear === 'phoenix_plumes' ? '#FDE047' : accent;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(dir * 6, shoulderY + 6);
@@ -639,6 +644,32 @@ function drawOrthographicFighter(
       ctx.fill();
       ctx.stroke();
     }
+  } else if (f.backGear === 'shadow_scythes') {
+    for (const dir of [-1, 1] as const) {
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(dir * -8, shoulderY + 28);
+      ctx.lineTo(dir * 20, shoulderY - 18);
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(dir * 20, shoulderY - 18);
+      ctx.quadraticCurveTo(dir * 30, shoulderY - 8, dir * 24, shoulderY + 2);
+      ctx.stroke();
+    }
+  } else if (f.backGear === 'volt_pack') {
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(-10, shoulderY + 3, 20, 18);
+    ctx.strokeRect(-10, shoulderY + 3, 20, 18);
+    ctx.fillStyle = '#34D399';
+    ctx.beginPath();
+    ctx.arc(-6, shoulderY + 2, 3, 0, Math.PI * 2);
+    ctx.arc(6, shoulderY + 2, 3, 0, Math.PI * 2);
+    ctx.fill();
   } else if (f.backGear === 'tattered_scarf' || f.backGear === 'phantom_cloak_cape') {
     ctx.fillStyle = f.backGear === 'phantom_cloak_cape' ? '#0F172A' : `${accent}AA`;
     ctx.strokeStyle = accent;
@@ -783,7 +814,13 @@ function drawOrthographicFighter(
       ctx.fillRect(-waistHalf - 0.5, shoulderY + 16, (waistHalf + 0.5) * 2, 3.2);
       ctx.fillRect(-hipHalf, hipY - 3, hipHalf * 2, 2.5);
 
-      if (armorId === 'sovereign_gold' || armorId === 'titanium_aegis') {
+      if (
+        armorId === 'sovereign_gold' ||
+        armorId === 'titanium_aegis' ||
+        armorId === 'paladin_aegis' ||
+        armorId === 'void_celestial' ||
+        armorId === 'eternity_aegis'
+      ) {
         ctx.beginPath();
         ctx.moveTo(0, shoulderY + 8);
         ctx.lineTo(3.2, shoulderY + 12.5);
@@ -791,10 +828,21 @@ function drawOrthographicFighter(
         ctx.lineTo(-3.2, shoulderY + 12.5);
         ctx.closePath();
         ctx.fill();
+      } else if (armorId === 'plasma_drake') {
+        ctx.fillRect(-waistHalf, shoulderY + 10, waistHalf * 2, 2.5);
       }
     } else {
       ctx.fillStyle = armorDef.trimHex;
       ctx.fillRect(-waistHalf + 1, shoulderY + 8, (waistHalf - 1) * 2, 4);
+      if (armorId === 'eternity_aegis' || armorId === 'paladin_aegis' || armorId === 'void_celestial') {
+        ctx.beginPath();
+        ctx.moveTo(0, shoulderY + 5);
+        ctx.lineTo(4, shoulderY + 11);
+        ctx.lineTo(0, shoulderY + 17);
+        ctx.lineTo(-4, shoulderY + 11);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   } else {
     ctx.fillStyle = accent;
@@ -970,6 +1018,40 @@ function drawOrthographicFighter(
     ctx.beginPath();
     ctx.ellipse(0, headCenterY - 17, 12, 3.2, 0, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (f.headgear === 'cyber_ears') {
+    for (const dir of [-1, 1] as const) {
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(dir * 4, headCenterY - 9);
+      ctx.lineTo(dir * 11, headCenterY - 22);
+      ctx.lineTo(dir * 11, headCenterY - 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (f.headgear === 'oni_visor_crest') {
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 3;
+    for (const dir of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 4, headCenterY - 8);
+      ctx.quadraticCurveTo(dir * 13, headCenterY - 16, dir * 15, headCenterY - 23);
+      ctx.stroke();
+    }
+  } else if (f.headgear === 'astral_antlers') {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.2;
+    for (const dir of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 4, headCenterY - 9);
+      ctx.lineTo(dir * 12, headCenterY - 21);
+      ctx.lineTo(dir * 16, headCenterY - 28);
+      ctx.moveTo(dir * 9, headCenterY - 17);
+      ctx.lineTo(dir * 6, headCenterY - 25);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -1001,6 +1083,44 @@ export function drawArticulatedFighter(
     ctx.beginPath();
     ctx.ellipse(0, 2, 24 * shadowScale, 5 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Motion Afterimages for explosive dash, kick, or high velocity bursts
+  if (
+    !f.isStealthOwner &&
+    !f.hitFlash &&
+    f.action !== 'ko' &&
+    (f.action === 'dash' || f.action === 'kick' || Math.abs(f.vx) > 350)
+  ) {
+    const ghostColor = f.accentHex || f.chassisColor || '#F59E0B';
+    const isGirlGhost = f.gender === 'girl';
+    const trailDx = clampVal(-f.vx * 0.038, -28, 28);
+    const trailDy = clampVal(-f.vy * 0.02, -12, 12);
+    for (let g = 1; g <= 2; g++) {
+      ctx.save();
+      ctx.translate(trailDx * g, trailDy * g);
+      ctx.globalAlpha = g === 1 ? 0.24 : 0.12;
+      ctx.fillStyle = ghostColor;
+      ctx.beginPath();
+      ctx.arc(0, -81, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      if (isGirlGhost) {
+        ctx.moveTo(-7, -66);
+        ctx.lineTo(8, -66);
+        ctx.lineTo(5, -48);
+        ctx.lineTo(7, -34);
+        ctx.lineTo(-6, -34);
+      } else {
+        ctx.moveTo(-9, -66);
+        ctx.lineTo(10, -66);
+        ctx.lineTo(8, -34);
+        ctx.lineTo(-8, -34);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Aura behind fighter
@@ -1037,6 +1157,49 @@ export function drawArticulatedFighter(
         const ey = -12 - phase * 78;
         ctx.globalAlpha = 1 - phase;
         ctx.fillRect(ex - 2, ey - 2, 4, 4);
+      }
+    } else if (f.aura === 'emerald_orbit') {
+      ctx.translate(0, -48);
+      for (let i = 0; i < 4; i++) {
+        const a = timeSec * 3.1 + i * (Math.PI / 2);
+        const ox = Math.cos(a) * 32;
+        const oy = Math.sin(a) * 16;
+        ctx.fillStyle = i % 2 === 0 ? '#34D399' : '#A7F3D0';
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - 5);
+        ctx.lineTo(ox + 4, oy);
+        ctx.lineTo(ox, oy + 5);
+        ctx.lineTo(ox - 4, oy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (f.aura === 'crimson_flames') {
+      for (let i = 0; i < 6; i++) {
+        const ph = (timeSec * 1.9 + i * 0.17) % 1;
+        const fx = Math.sin(i * 1.9 + timeSec * 4) * 19;
+        const fy = -8 - ph * 84;
+        ctx.globalAlpha = (1 - ph) * 0.85;
+        ctx.fillStyle = i % 2 === 0 ? '#F43F5E' : '#FB923C';
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - 7);
+        ctx.lineTo(fx + 4, fy + 2);
+        ctx.lineTo(fx - 4, fy + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (f.aura === 'starlight_field') {
+      ctx.translate(0, -50);
+      ctx.strokeStyle = 'rgba(244, 114, 182, 0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 18, timeSec * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = timeSec * 2.2 + (i * Math.PI) / 3;
+        const sx = Math.cos(a) * 36;
+        const sy = Math.sin(a) * 28;
+        ctx.fillStyle = i % 2 === 0 ? '#FDE047' : '#C084FC';
+        ctx.fillRect(sx - 2, sy - 2, 4, 4);
       }
     }
     ctx.restore();
@@ -1110,16 +1273,28 @@ export function drawArticulatedFighter(
     ? skinTheme.frontPrimary
     : f.chassisColor || '#E2E8F0';
   const accent = f.hitFlash ? '#FFFFFF' : skinTheme ? skinTheme.frontGlow : f.accentHex;
-  const lean = clampVal(f.vx * 0.0007, -0.22, 0.22);
+  const airTilt = !f.grounded && f.action === 'idle' ? clampVal(f.vy * 0.00024, -0.14, 0.14) : 0;
+  const stunRecoil = f.action === 'stunned' ? -0.18 + Math.sin(timeSec * 32) * 0.08 : 0;
+  const strikeLean =
+    f.action === 'strike'
+      ? f.actionProgress < 0.3
+        ? -0.1
+        : Math.sin(clampVal((f.actionProgress - 0.3) / 0.7, 0, 1) * Math.PI) * 0.16
+      : 0;
+  const lean = clampVal(f.vx * 0.00072 + airTilt + stunRecoil + strikeLean, -0.28, 0.28);
 
   ctx.rotate(lean);
 
-  const stride = f.grounded ? Math.sin(f.walkCycle) * 0.55 : 0.35;
+  const stride = f.grounded ? Math.sin(f.walkCycle) * 0.55 : clampVal(-f.vy * 0.0009, -0.45, 0.45);
   const isStriking = f.action === 'strike';
   const isKicking = f.action === 'kick';
   const isParry = f.action === 'parry';
-  const hipY = -36;
-  const shoulderY = -66;
+  const idleBob =
+    f.grounded && f.action === 'idle' && Math.abs(f.vx) < 25
+      ? Math.sin(timeSec * 4.2) * 1.8
+      : 0;
+  const hipY = -36 + idleBob * 0.35;
+  const shoulderY = -66 + idleBob;
 
   // Custom / Premade Skin Back Motif (rendered behind torso in side combat view)
   if (!f.hitFlash && skinTheme && skinTheme.backMotif !== 'none') {
@@ -1191,6 +1366,51 @@ export function drawArticulatedFighter(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (f.backGear === 'volt_pack') {
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(-15, shoulderY + 2, 12, 22);
+      ctx.strokeRect(-15, shoulderY + 2, 12, 22);
+      ctx.fillStyle = '#34D399';
+      ctx.beginPath();
+      ctx.arc(-11, shoulderY - 2, 3.5, 0, Math.PI * 2);
+      ctx.arc(-5, shoulderY + 27, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-11, shoulderY - 6);
+      ctx.lineTo(-19 + flutter * 0.3, shoulderY - 14);
+      ctx.stroke();
+    } else if (f.backGear === 'shadow_scythes') {
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-18, shoulderY - 22);
+      ctx.lineTo(10, shoulderY + 26);
+      ctx.moveTo(-22, shoulderY + 20);
+      ctx.lineTo(12, shoulderY - 18);
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-18, shoulderY - 22);
+      ctx.quadraticCurveTo(-34, shoulderY - 14, -27, shoulderY - 2);
+      ctx.moveTo(12, shoulderY - 18);
+      ctx.quadraticCurveTo(22, shoulderY - 8, 18, shoulderY + 2);
+      ctx.stroke();
+    } else if (f.backGear === 'phoenix_plumes') {
+      const flap = Math.sin(timeSec * 5.2) * 4.5;
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#FB923CD9' : '#FDE047D9';
+        ctx.beginPath();
+        ctx.moveTo(-3, shoulderY + 6 + i * 3);
+        ctx.lineTo(-44 + i * 4, shoulderY - 28 + i * 12 + flap * (1 - i * 0.14));
+        ctx.lineTo(-24 + i * 3, shoulderY - 7 + i * 11);
+        ctx.closePath();
+        ctx.fill();
+      }
     } else if (f.backGear === 'katana_rig') {
       // Crossed twin cyber katanas behind torso
       ctx.lineWidth = 3.2;
@@ -1344,11 +1564,16 @@ export function drawArticulatedFighter(
   ctx.beginPath();
   ctx.moveTo(3, hipY);
   if (isKicking) {
-    const kickExt = Math.sin(clampVal(f.actionProgress * 1.4, 0, 1) * Math.PI);
+    // Windup knee-tuck (0..0.3) -> explosive snap extension (0.3..0.85) -> retract
+    const p = clampVal(f.actionProgress, 0, 1);
+    const kickExt =
+      p < 0.28
+        ? -(p / 0.28) * 0.22
+        : Math.sin(clampVal((p - 0.25) / 0.75, 0, 1) * Math.PI);
     const kneeX = 20 + kickExt * 24;
-    const kneeY = hipY - 10 - kickExt * 14;
-    const footX = 34 + kickExt * 42;
-    const footY = hipY - 12 - kickExt * 26;
+    const kneeY = hipY - 11 - kickExt * 14;
+    const footX = 30 + kickExt * 44;
+    const footY = hipY - 12 - kickExt * 27;
     ctx.lineTo(kneeX, kneeY);
     ctx.lineTo(footX, footY);
     ctx.stroke();
@@ -1366,6 +1591,18 @@ export function drawArticulatedFighter(
       ctx.moveTo(kneeX, kneeY);
       ctx.lineTo(footX - 3, footY + 1);
       ctx.stroke();
+    }
+
+    // Glowing kinetic kick slash arc during snap phase
+    if (!f.hitFlash && kickExt > 0.35) {
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.2;
+      ctx.globalAlpha = clampVal(kickExt, 0.2, 0.9);
+      ctx.beginPath();
+      ctx.arc(footX - 16, footY + 10, 26 + kickExt * 10, -1.05, 0.55);
+      ctx.stroke();
+      ctx.restore();
     }
   } else {
     const kneeX = 8 + stride * 18;
@@ -1540,6 +1777,47 @@ export function drawArticulatedFighter(
         ctx.lineTo(1.5, hipY - 6.5);
         ctx.lineTo(8.2, hipY - 3.5);
         ctx.stroke();
+      } else if (armorId === 'paladin_aegis') {
+        ctx.fillStyle = armorDef.trimHex;
+        ctx.beginPath();
+        ctx.moveTo(1.5, shoulderY + 6);
+        ctx.lineTo(5.5, shoulderY + 13);
+        ctx.lineTo(1.5, shoulderY + 21);
+        ctx.lineTo(-2.5, shoulderY + 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-5.2, hipY - 4.2, 12.2, 2.4);
+      } else if (armorId === 'plasma_drake') {
+        ctx.strokeStyle = armorDef.trimHex;
+        ctx.lineWidth = 1.8;
+        for (let row = 0; row < 3; row++) {
+          ctx.beginPath();
+          ctx.moveTo(-5, shoulderY + 7 + row * 6);
+          ctx.lineTo(1.5, shoulderY + 10 + row * 6);
+          ctx.lineTo(8, shoulderY + 7 + row * 6);
+          ctx.stroke();
+        }
+      } else if (armorId === 'void_celestial') {
+        ctx.strokeStyle = armorDef.trimHex;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(1.5, shoulderY + 13, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(0.2, shoulderY + 11.7, 2.6, 2.6);
+      } else if (armorId === 'eternity_aegis') {
+        ctx.fillStyle = armorDef.trimHex;
+        ctx.beginPath();
+        ctx.moveTo(1.5, shoulderY + 5);
+        ctx.lineTo(7, shoulderY + 13);
+        ctx.lineTo(1.5, shoulderY + 21);
+        ctx.lineTo(-4, shoulderY + 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(1.5, shoulderY + 13, 2.6, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else if (armorId === 'scrap_vest') {
       ctx.fillStyle = armorDef.trimHex;
@@ -1575,6 +1853,41 @@ export function drawArticulatedFighter(
       ctx.lineTo(2, shoulderY + 23);
       ctx.lineTo(-4, shoulderY + 15);
       ctx.closePath();
+      ctx.fill();
+    } else if (armorId === 'paladin_aegis') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.fillRect(0, shoulderY + 6, 4, 18);
+      ctx.fillRect(-5, shoulderY + 11, 14, 3.5);
+    } else if (armorId === 'plasma_drake') {
+      ctx.strokeStyle = armorDef.trimHex;
+      ctx.lineWidth = 2;
+      for (let row = 0; row < 3; row++) {
+        ctx.beginPath();
+        ctx.moveTo(-6, shoulderY + 7 + row * 6.5);
+        ctx.lineTo(2, shoulderY + 11 + row * 6.5);
+        ctx.lineTo(9, shoulderY + 7 + row * 6.5);
+        ctx.stroke();
+      }
+    } else if (armorId === 'void_celestial') {
+      ctx.strokeStyle = armorDef.trimHex;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(2, shoulderY + 14, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.fillRect(0.5, shoulderY + 12.5, 3, 3);
+    } else if (armorId === 'eternity_aegis') {
+      ctx.fillStyle = armorDef.trimHex;
+      ctx.beginPath();
+      ctx.moveTo(2, shoulderY + 5);
+      ctx.lineTo(9, shoulderY + 14.5);
+      ctx.lineTo(2, shoulderY + 24);
+      ctx.lineTo(-5, shoulderY + 14.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(2, shoulderY + 14.5, 3, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -2106,6 +2419,46 @@ export function drawArticulatedFighter(
       ctx.beginPath();
       ctx.ellipse(3, shoulderY - 32, 13, 3.8, -0.08, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (effectiveHead === 'cyber_ears') {
+      ctx.fillStyle = '#0F172A';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-2, shoulderY - 24);
+      ctx.lineTo(-7, shoulderY - 38);
+      ctx.lineTo(3, shoulderY - 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY - 24);
+      ctx.lineTo(9, shoulderY - 37);
+      ctx.lineTo(11, shoulderY - 23);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (effectiveHead === 'oni_visor_crest') {
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY - 24);
+      ctx.quadraticCurveTo(16, shoulderY - 33, 14, shoulderY - 41);
+      ctx.moveTo(-1, shoulderY - 24);
+      ctx.quadraticCurveTo(7, shoulderY - 34, 4, shoulderY - 40);
+      ctx.stroke();
+    } else if (effectiveHead === 'astral_antlers') {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(1, shoulderY - 24);
+      ctx.lineTo(-8, shoulderY - 37);
+      ctx.lineTo(-14, shoulderY - 43);
+      ctx.moveTo(-5, shoulderY - 33);
+      ctx.lineTo(-2, shoulderY - 42);
+      ctx.moveTo(6, shoulderY - 24);
+      ctx.lineTo(14, shoulderY - 36);
+      ctx.lineTo(18, shoulderY - 42);
+      ctx.stroke();
     }
   }
 
@@ -2132,8 +2485,12 @@ export function drawArticulatedFighter(
   ctx.beginPath();
   ctx.moveTo(4, shoulderY + 3);
   if (isStriking) {
-    const punchExt = Math.sin(clampVal(f.actionProgress * 1.5, 0, 1) * Math.PI);
-    const reachX = 18 + punchExt * 44;
+    const p = clampVal(f.actionProgress, 0, 1);
+    const punchExt =
+      p < 0.25
+        ? -(p / 0.25) * 0.24
+        : Math.sin(clampVal((p - 0.22) / 0.78, 0, 1) * Math.PI);
+    const reachX = 18 + punchExt * 46;
     ctx.lineTo(14 + punchExt * 16, shoulderY + 4);
     ctx.lineTo(reachX, shoulderY + 2);
     ctx.stroke();
@@ -2143,11 +2500,11 @@ export function drawArticulatedFighter(
     ctx.arc(reachX + 3, shoulderY + 2, 6 + f.cyberTier, 0, Math.PI * 2);
     ctx.fill();
 
-    if (weaponFx !== 'none') {
+    if (punchExt > 0.35 && !f.hitFlash) {
       ctx.strokeStyle = fxColor;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = weaponFx !== 'none' ? 3 : 2.2;
       ctx.beginPath();
-      ctx.arc(reachX + 3, shoulderY + 2, 13 + punchExt * 8, -0.9, 0.9);
+      ctx.arc(reachX + 2, shoulderY + 2, 13 + punchExt * 9, -0.95, 0.95);
       ctx.stroke();
     }
   } else if (isParry) {
@@ -2161,20 +2518,21 @@ export function drawArticulatedFighter(
     ctx.arc(12, shoulderY + 8, 28, -Math.PI * 0.42, Math.PI * 0.42);
     ctx.stroke();
   } else {
-    ctx.lineTo(14, shoulderY + 15);
-    ctx.lineTo(20, shoulderY + 6);
+    const guardSway = f.grounded && f.action === 'idle' ? Math.sin(timeSec * 4.2 + 0.6) * 2.2 : 0;
+    ctx.lineTo(14, shoulderY + 15 + guardSway * 0.5);
+    ctx.lineTo(20, shoulderY + 6 + guardSway);
     ctx.stroke();
 
     if (f.cyberTier >= 1 || weaponFx !== 'none') {
       ctx.fillStyle = fxColor;
       ctx.beginPath();
-      ctx.arc(21, shoulderY + 5, 4.5 + f.cyberTier * 0.7, 0, Math.PI * 2);
+      ctx.arc(21, shoulderY + 5 + guardSway, 4.5 + f.cyberTier * 0.7, 0, Math.PI * 2);
       ctx.fill();
       if (weaponFx !== 'none') {
         ctx.strokeStyle = fxColor;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(21, shoulderY + 5, 8.5, 0, Math.PI * 2);
+        ctx.arc(21, shoulderY + 5 + guardSway, 8.5, 0, Math.PI * 2);
         ctx.stroke();
       }
     }

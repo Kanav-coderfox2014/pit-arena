@@ -260,6 +260,9 @@ export const CHASSIS_COLOR_PRESETS: ColorPreset[] = [
   { name: 'Venom Chrome', hex: '#BEF264', cost: 540 },
   { name: 'Titan Violet', hex: '#C4B5FD', cost: 720 },
   { name: 'Solar Ivory', hex: '#FEF3C7', cost: 920 },
+  { name: 'Cyber Mint', hex: '#A7F3D0', cost: 1120 },
+  { name: 'Obsidian Rose', hex: '#F9A8D4', cost: 1350 },
+  { name: 'Astral Platinum', hex: '#F1F5F9', cost: 1620 },
 ];
 
 export const ACCENT_COLOR_PRESETS: ColorPreset[] = [
@@ -271,6 +274,9 @@ export const ACCENT_COLOR_PRESETS: ColorPreset[] = [
   { name: 'Magenta Surge', hex: '#EC4899', cost: 620 },
   { name: 'Ultraviolet', hex: '#A78BFA', cost: 780 },
   { name: 'Overlord White', hex: '#F8FAFC', cost: 960 },
+  { name: 'Plasma Teal', hex: '#2DD4BF', cost: 1180 },
+  { name: 'Inferno Gold', hex: '#FB923C', cost: 1400 },
+  { name: 'Void Pink', hex: '#F472B6', cost: 1680 },
 ];
 
 export interface AccessoryOption<T extends string> {
@@ -286,7 +292,10 @@ export const HEAD_ACCESSORIES: AccessoryOption<HeadAccessoryId>[] = [
   { id: 'mohawk_fin', name: 'Razor Fin', cost: 260, description: 'Aerodynamic steel crest.' },
   { id: 'samurai_crest', name: 'Ronin V-Crest', cost: 450, description: 'Syndicate duelists brow crest.' },
   { id: 'halo_ring', name: 'Orbital Halo', cost: 750, description: 'Floating gyro-ring over crown.' },
+  { id: 'cyber_ears', name: 'Mecha Fox Ears', cost: 920, description: 'Twin angled cybernetic sensor ears.' },
   { id: 'spire_crown', name: 'Sovereign Crown', cost: 1100, description: 'Five-point Apex Spire crown.' },
+  { id: 'oni_visor_crest', name: 'Demon Oni Horns', cost: 1420, description: 'Swept crimson-forged Oni brow horns.' },
+  { id: 'astral_antlers', name: 'Astral Energy Crown', cost: 1850, description: 'Radiant crystalline energy antlers.' },
 ];
 
 export const BACK_ACCESSORIES: AccessoryOption<BackAccessoryId>[] = [
@@ -295,6 +304,9 @@ export const BACK_ACCESSORIES: AccessoryOption<BackAccessoryId>[] = [
   { id: 'spiked_mantle', name: 'Pauldron Mantle', cost: 320, description: 'Heavy forged shoulder cape.' },
   { id: 'plasma_thrusters', name: 'Twin Thrusters', cost: 620, description: 'Back-mounted exhaust pods.' },
   { id: 'jet_wings', name: 'Blade Wings', cost: 980, description: 'Swept titanium wing blades.' },
+  { id: 'volt_pack', name: 'Arc Reactor Pack', cost: 1280, description: 'High-output twin Tesla coil generator.' },
+  { id: 'shadow_scythes', name: 'Shadow Blade Array', cost: 1640, description: 'Crossed curved reaper scythes behind shoulders.' },
+  { id: 'phoenix_plumes', name: 'Phoenix Flare Wings', cost: 2100, description: 'Blazing multi-layered solar phoenix wings.' },
 ];
 
 export const EMERALD_BACK_ACCESSORIES: (AccessoryOption<BackAccessoryId> & { emeraldCost: number })[] = [
@@ -381,6 +393,9 @@ export const AURA_ACCESSORIES: AccessoryOption<AuraId>[] = [
   { id: 'ember_sparks', name: 'Forge Embers', cost: 350, description: 'Rising molten sparks.' },
   { id: 'arc_static', name: 'Arc Static', cost: 680, description: 'Crackling energy bolts.' },
   { id: 'void_ring', name: 'Portal Ring', cost: 1050, description: 'Orbiting gravity sigil.' },
+  { id: 'emerald_orbit', name: 'Emerald Satellites', cost: 1350, description: 'Spinning crystalline prism orbs.' },
+  { id: 'crimson_flames', name: 'Crimson Inferno', cost: 1680, description: 'Rising crimson combat flame wisps.' },
+  { id: 'starlight_field', name: 'Astral Starfield', cost: 2150, description: 'Shimmering cosmic constellation halo.' },
 ];
 
 export const ARMOR_DEFINITIONS: Record<ArmorId, ArmorDefinition> = {
@@ -443,6 +458,46 @@ export const ARMOR_DEFINITIONS: Record<ArmorId, ArmorDefinition> = {
     primaryHex: '#B45309',
     trimHex: '#FDE047',
     description: 'Regal gold champion armor over chest, shoulders & shins (+110 HP).',
+  },
+  paladin_aegis: {
+    id: 'paladin_aegis',
+    name: 'Emerald Paladin Plate',
+    material: 'Jade-Forged Alloy',
+    bonusHp: 135,
+    cost: 2900,
+    primaryHex: '#065F46',
+    trimHex: '#34D399',
+    description: 'Sacred emerald breastplate with inlaid crest & wing pauldrons (+135 HP).',
+  },
+  plasma_drake: {
+    id: 'plasma_drake',
+    name: 'Plasma Drake Scale',
+    material: 'Cryo-Plasma Scales',
+    bonusHp: 160,
+    cost: 3850,
+    primaryHex: '#0E7490',
+    trimHex: '#22D3EE',
+    description: 'Layered neon drake scale armor humming with plasma vents (+160 HP).',
+  },
+  void_celestial: {
+    id: 'void_celestial',
+    name: 'Void Celestial Guard',
+    material: 'Dark Matter Silk-Steel',
+    bonusHp: 190,
+    cost: 4900,
+    primaryHex: '#4C1D95',
+    trimHex: '#F472B6',
+    description: 'Cosmic voidplate trimmed in rose starlight filigree (+190 HP).',
+  },
+  eternity_aegis: {
+    id: 'eternity_aegis',
+    name: 'Eternity Overlord Aegis',
+    material: 'Spire Apex Diamond-Steel',
+    bonusHp: 225,
+    cost: 6200,
+    primaryHex: '#1E293B',
+    trimHex: '#FACC15',
+    description: 'Supreme 50th-Stratum champion armor with radiant solar core (+225 HP).',
   },
 };
 

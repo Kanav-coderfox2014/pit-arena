@@ -214,16 +214,30 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
           <div>
             <div className="text-xs font-mono-tabular text-slate-400 mb-1 flex flex-wrap items-center gap-2">
               <span>
-                {result.isOnlineMatch ? 'Online 1v1 · ' : ''}
+                {result.isLocal2P
+                  ? '2-Player Local Exhibition · '
+                  : result.isOnlineMatch
+                  ? 'Online 1v1 · '
+                  : ''}
                 {arenaStratum.name} · vs {result.opponentHandle}
               </span>
             </div>
             <h2
               className={`font-display font-extrabold text-3xl sm:text-4xl tracking-wide leading-none ${
-                result.won ? 'text-amber-400' : 'text-rose-500'
+                result.isLocal2P
+                  ? result.won
+                    ? 'text-amber-400'
+                    : 'text-sky-400'
+                  : result.won
+                  ? 'text-amber-400'
+                  : 'text-rose-500'
               }`}
             >
-              {result.won
+              {result.isLocal2P
+                ? result.won
+                  ? 'PLAYER 1 WINS!'
+                  : 'PLAYER 2 WINS!'
+                : result.won
                 ? result.ascendedToStratum
                   ? `ASCENDED TO STRATUM ${result.ascendedToStratum}`
                   : 'VICTORY — RING CLEARED'
@@ -238,7 +252,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {result.won && (
+            {result.won && !result.isLocal2P && (
               <button
                 type="button"
                 onClick={() => onToggleSaveArena(result.stratumId)}
@@ -289,7 +303,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {canAddFriend && (
+              {!result.isLocal2P && canAddFriend && (
                 <button
                   type="button"
                   onClick={handleAddFriendClick}
@@ -298,7 +312,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
                   + Add Friend
                 </button>
               )}
-              {(friendAdded || alreadyFriend) && (
+              {!result.isLocal2P && (friendAdded || alreadyFriend) && (
                 <span className="text-xs font-mono-tabular text-emerald-400 font-semibold">
                   ✓ Friend Saved
                 </span>
@@ -307,168 +321,199 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
           </div>
         </div>
 
-        {/* 3 Mastery / Progress Stat Tiles (tabular-nums) */}
-        <div className="grid grid-cols-3 gap-3 mb-4">
-          <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
-            <div className="text-[11px] font-mono-tabular text-slate-400">
-              {result.won ? 'Pocket Stake' : 'Safe Locker'}
-            </div>
-            <div className="font-display font-bold text-2xl text-amber-400 tabular-nums">
-              {result.won ? `${result.pocketAfter} Creds` : `${save.safeCreds} Creds`}
-            </div>
-            {result.emeraldsEarned > 0 && (
-              <div
-                data-testid="outcome-emeralds-earned"
-                className="text-xs font-mono-tabular font-bold text-emerald-400 mt-0.5"
-              >
-                +{result.emeraldsEarned} Emeralds ◈
+        {result.isLocal2P ? (
+          <div className="space-y-3 mb-2">
+            <div className="bg-[#0B0D11] border border-emerald-500/30 rounded px-4 py-3 text-xs text-slate-300 leading-relaxed">
+              <div className="font-mono-tabular font-bold text-emerald-300 mb-0.5">
+                EXHIBITION DUEL · NO STAKES
               </div>
-            )}
-          </div>
-
-          <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
-            <div className="text-[11px] font-mono-tabular text-slate-400">
-              Damage / Parries
+              All Safe Creds ({save.safeCreds}), Emeralds ({save.emeralds} ◈), Spire Rank (#{save.spireRank.toLocaleString()}), and progression stats stay completely unchanged.
             </div>
-            <div className="font-display font-bold text-2xl text-slate-100 tabular-nums">
-              {result.damageDealt} · {result.parriesLanded}
-            </div>
-          </div>
-
-          <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
-            <div className="text-[11px] font-mono-tabular text-slate-400">
-              Spire Rank
-            </div>
-            <div className="font-display font-bold text-2xl text-slate-100 tabular-nums">
-              #{save.spireRank.toLocaleString()}
-            </div>
-          </div>
-        </div>
-
-        {/* Mechanical Identity / Unlocks Notice */}
-        {(result.trophyWon || result.trophyLost || result.cyberTierUpgraded) && (
-          <div className="mb-4 bg-[#0B0D11] border border-amber-500/30 rounded px-4 py-2.5 text-xs text-slate-200 space-y-1">
-            {result.cyberTierUpgraded && (
-              <div className="text-sky-400 font-semibold">
-                Cybernetic Limb Evolved: Tier {save.lineage.cyberLimbTier} visuals unlocked on your chassis.
-              </div>
-            )}
-            {result.trophyWon && (
-              <div className="text-amber-300">
-                Trophy Claimed: Ripped <span className="font-semibold">{result.trophyWon}</span> from {result.opponentHandle}.
-              </div>
-            )}
-            {result.trophyLost && (
-              <div className="text-rose-400">
-                Trophy Lost: {result.opponentHandle} took your {result.trophyLost}. Hunt them down in a Revenge Match!
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Primary Decision: Ante-Up Double Down vs Cash Out OR Rematch */}
-        {result.won ? (
-          <div className="space-y-3 mb-4">
-            {bossReady && !result.ascendedToStratum && !result.isOnlineMatch && (
-              <button
-                type="button"
-                onClick={onFightBoss}
-                className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-display font-bold text-xl tracking-wide rounded cursor-pointer"
-              >
-                Challenge Stratum {save.currentStratum} Boss: {currentStratum.bossName}
-              </button>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 data-start="true"
-                onClick={onDoubleDown}
-                className="py-3 px-4 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] rounded text-left cursor-pointer transition-colors"
+                data-testid="local2p-return-title"
+                onClick={onReturnTitle}
+                className="py-3 px-4 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] font-display font-extrabold text-xl tracking-wide rounded cursor-pointer transition-colors"
               >
-                <div className="font-display font-extrabold text-xl leading-tight">
-                  {result.isOnlineMatch
-                    ? `Next Online Match (${nextMult}x)`
-                    : `Double Down (${nextMult}x Stakes)`}
-                </div>
-                <div className="text-xs font-medium text-[#0B0D11]/80">
-                  {result.isOnlineMatch
-                    ? `Queue next 1v1 · Risk ${save.pocketCreds} Pocket Creds`
-                    : `Stay in cage at 65% HP · Risk ${save.pocketCreds} Pocket Creds`}
-                </div>
+                Return to Title Screen
               </button>
-
               <button
                 type="button"
-                onClick={onCashOut}
-                className="py-3 px-4 bg-[#1C222E] hover:bg-[#252D3D] border border-emerald-500/40 text-slate-100 rounded text-left cursor-pointer transition-colors"
+                onClick={onRematch}
+                className="py-3 px-4 bg-[#1C222E] hover:bg-[#252D3D] border border-emerald-400/40 text-emerald-200 font-display font-bold text-xl tracking-wide rounded cursor-pointer transition-colors"
               >
-                <div className="font-display font-extrabold text-xl leading-tight text-emerald-400">
-                  Cash Out (+{save.pocketCreds} Creds)
-                </div>
-                <div className="text-xs text-slate-300">
-                  Bank safely to Safe Locker & heal to 100%
-                </div>
+                Rematch 2-Player
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-3 mb-4">
-            <div className="text-xs text-slate-300 bg-[#0B0D11] border border-white/10 rounded px-3.5 py-2.5">
-              Safe Locker preserved ({save.safeCreds} Creds · +15 scrap salvage). Your fighter gained a permanent battle scar and learned from this bout.
+          <>
+            {/* 3 Mastery / Progress Stat Tiles (tabular-nums) */}
+            <div className="grid grid-cols-3 gap-3 mb-4">
+              <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
+                <div className="text-[11px] font-mono-tabular text-slate-400">
+                  {result.won ? 'Pocket Stake' : 'Safe Locker'}
+                </div>
+                <div className="font-display font-bold text-2xl text-amber-400 tabular-nums">
+                  {result.won ? `${result.pocketAfter} Creds` : `${save.safeCreds} Creds`}
+                </div>
+                {result.emeraldsEarned > 0 && (
+                  <div
+                    data-testid="outcome-emeralds-earned"
+                    className="text-xs font-mono-tabular font-bold text-emerald-400 mt-0.5"
+                  >
+                    +{result.emeraldsEarned} Emeralds ◈
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
+                <div className="text-[11px] font-mono-tabular text-slate-400">
+                  Damage / Parries
+                </div>
+                <div className="font-display font-bold text-2xl text-slate-100 tabular-nums">
+                  {result.damageDealt} · {result.parriesLanded}
+                </div>
+              </div>
+
+              <div className="bg-[#0B0D11] border border-white/10 rounded p-3">
+                <div className="text-[11px] font-mono-tabular text-slate-400">
+                  Spire Rank
+                </div>
+                <div className="font-display font-bold text-2xl text-slate-100 tabular-nums">
+                  #{save.spireRank.toLocaleString()}
+                </div>
+              </div>
             </div>
-            <button
-              type="button"
-              data-start="true"
-              onClick={onRematch}
-              className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] font-display font-extrabold text-xl tracking-wide rounded cursor-pointer"
-            >
-              {result.isOnlineMatch ? 'Find Next Online Match' : 'Demand Immediate Rematch'}
-            </button>
-          </div>
+
+            {/* Mechanical Identity / Unlocks Notice */}
+            {(result.trophyWon || result.trophyLost || result.cyberTierUpgraded) && (
+              <div className="mb-4 bg-[#0B0D11] border border-amber-500/30 rounded px-4 py-2.5 text-xs text-slate-200 space-y-1">
+                {result.cyberTierUpgraded && (
+                  <div className="text-sky-400 font-semibold">
+                    Cybernetic Limb Evolved: Tier {save.lineage.cyberLimbTier} visuals unlocked on your chassis.
+                  </div>
+                )}
+                {result.trophyWon && (
+                  <div className="text-amber-300">
+                    Trophy Claimed: Ripped <span className="font-semibold">{result.trophyWon}</span> from {result.opponentHandle}.
+                  </div>
+                )}
+                {result.trophyLost && (
+                  <div className="text-rose-400">
+                    Trophy Lost: {result.opponentHandle} took your {result.trophyLost}. Hunt them down in a Revenge Match!
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Primary Decision: Ante-Up Double Down vs Cash Out OR Rematch */}
+            {result.won ? (
+              <div className="space-y-3 mb-4">
+                {bossReady && !result.ascendedToStratum && !result.isOnlineMatch && (
+                  <button
+                    type="button"
+                    onClick={onFightBoss}
+                    className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-display font-bold text-xl tracking-wide rounded cursor-pointer"
+                  >
+                    Challenge Stratum {save.currentStratum} Boss: {currentStratum.bossName}
+                  </button>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    data-start="true"
+                    onClick={onDoubleDown}
+                    className="py-3 px-4 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] rounded text-left cursor-pointer transition-colors"
+                  >
+                    <div className="font-display font-extrabold text-xl leading-tight">
+                      {result.isOnlineMatch
+                        ? `Next Online Match (${nextMult}x)`
+                        : `Double Down (${nextMult}x Stakes)`}
+                    </div>
+                    <div className="text-xs font-medium text-[#0B0D11]/80">
+                      {result.isOnlineMatch
+                        ? `Queue next 1v1 · Risk ${save.pocketCreds} Pocket Creds`
+                        : `Stay in cage at 65% HP · Risk ${save.pocketCreds} Pocket Creds`}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onCashOut}
+                    className="py-3 px-4 bg-[#1C222E] hover:bg-[#252D3D] border border-emerald-500/40 text-slate-100 rounded text-left cursor-pointer transition-colors"
+                  >
+                    <div className="font-display font-extrabold text-xl leading-tight text-emerald-400">
+                      Cash Out (+{save.pocketCreds} Creds)
+                    </div>
+                    <div className="text-xs text-slate-300">
+                      Bank safely to Safe Locker & heal to 100%
+                    </div>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 mb-4">
+                <div className="text-xs text-slate-300 bg-[#0B0D11] border border-white/10 rounded px-3.5 py-2.5">
+                  Safe Locker preserved ({save.safeCreds} Creds · +15 scrap salvage). Your fighter gained a permanent battle scar and learned from this bout.
+                </div>
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={onRematch}
+                  className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-[#0B0D11] font-display font-extrabold text-xl tracking-wide rounded cursor-pointer"
+                >
+                  {result.isOnlineMatch ? 'Find Next Online Match' : 'Demand Immediate Rematch'}
+                </button>
+              </div>
+            )}
+
+            {/* Secondary Navigation + 1-Click Viral "Fight Me" URL */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3.5 border-t border-white/10">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenSpire}
+                  className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-white/10 text-xs font-medium text-slate-200 rounded cursor-pointer"
+                >
+                  Spire Map
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenArmory}
+                  className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-white/10 text-xs font-medium text-slate-200 rounded cursor-pointer"
+                >
+                  Rig Workshop
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenFriends}
+                  className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-sky-400/30 text-xs font-medium text-sky-300 rounded cursor-pointer"
+                >
+                  Friends ({save.friends.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={onReturnTitle}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  Title
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyFightLink}
+                className="px-3.5 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-xs font-semibold rounded cursor-pointer whitespace-nowrap"
+              >
+                {copiedLink ? 'Fight Me URL Copied!' : 'Copy "Fight Me" URL'}
+              </button>
+            </div>
+          </>
         )}
-
-        {/* Secondary Navigation + 1-Click Viral "Fight Me" URL */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3.5 border-t border-white/10">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenSpire}
-              className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-white/10 text-xs font-medium text-slate-200 rounded cursor-pointer"
-            >
-              Spire Map
-            </button>
-            <button
-              type="button"
-              onClick={onOpenArmory}
-              className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-white/10 text-xs font-medium text-slate-200 rounded cursor-pointer"
-            >
-              Rig Workshop
-            </button>
-            <button
-              type="button"
-              onClick={onOpenFriends}
-              className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262E3E] border border-sky-400/30 text-xs font-medium text-sky-300 rounded cursor-pointer"
-            >
-              Friends ({save.friends.length})
-            </button>
-            <button
-              type="button"
-              onClick={onReturnTitle}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
-            >
-              Title
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleCopyFightLink}
-            className="px-3.5 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-xs font-semibold rounded cursor-pointer whitespace-nowrap"
-          >
-            {copiedLink ? 'Fight Me URL Copied!' : 'Copy "Fight Me" URL'}
-          </button>
-        </div>
       </div>
     </div>
   );

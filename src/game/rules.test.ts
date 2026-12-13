@@ -760,3 +760,63 @@ test('Solo Stratum Rivals and Bosses match player body shape while Online 1v1 an
   assert.equal(onlineOpp.isDisguisedOnlineBot, true);
   assert.ok(onlineOpp.gender === 'boy' || onlineOpp.gender === 'girl');
 });
+
+test('Expanded Armor tiers and Appearance/Gear items unlock, equip, scale HP, and support gifting', () => {
+  const newArmors = ['paladin_aegis', 'plasma_drake', 'void_celestial', 'eternity_aegis'] as const;
+  let rich = { ...DEFAULT_SAVE_DATA, safeCreds: 50000 };
+
+  for (const armorId of newArmors) {
+    const fail = unlockOrEquipArmor(DEFAULT_SAVE_DATA, armorId);
+    assert.equal(fail.ok, false);
+
+    const beforeCreds = rich.safeCreds;
+    const bought = unlockOrEquipArmor(rich, armorId);
+    assert.equal(bought.ok, true);
+    rich = bought.nextSave;
+    assert.equal(rich.armorId, armorId);
+    assert.equal(rich.safeCreds, beforeCreds - ARMOR_DEFINITIONS[armorId].cost);
+    const derived = computeDerivedRigStats(rich.rigId, rich.tuning, 1, armorId);
+    assert.equal(derived.maxHp, 100 + ARMOR_DEFINITIONS[armorId].bonusHp);
+
+    const giftItem = getGiftCatalogItem('armor', armorId);
+    assert.ok(giftItem !== null);
+    assert.equal(giftItem!.cost, ARMOR_DEFINITIONS[armorId].cost);
+  }
+
+  // Expanded colors & accessories
+  const mintRes = unlockOrEquipColor(rich, 'chassis', '#A7F3D0');
+  assert.equal(mintRes.ok, true);
+  rich = mintRes.nextSave;
+  assert.equal(rich.appearance.chassisColor, '#A7F3D0');
+
+  const tealRes = unlockOrEquipColor(rich, 'accent', '#2DD4BF');
+  assert.equal(tealRes.ok, true);
+  rich = tealRes.nextSave;
+  assert.equal(rich.appearance.accentColor, '#2DD4BF');
+
+  const headRes = unlockOrEquipAccessory(rich, 'head', 'astral_antlers');
+  assert.equal(headRes.ok, true);
+  rich = headRes.nextSave;
+  assert.equal(rich.appearance.headgear, 'astral_antlers');
+
+  const backRes = unlockOrEquipAccessory(rich, 'back', 'phoenix_plumes');
+  assert.equal(backRes.ok, true);
+  rich = backRes.nextSave;
+  assert.equal(rich.appearance.backGear, 'phoenix_plumes');
+
+  const auraRes = unlockOrEquipAccessory(rich, 'aura', 'starlight_field');
+  assert.equal(auraRes.ok, true);
+  rich = auraRes.nextSave;
+  assert.equal(rich.appearance.aura, 'starlight_field');
+
+  assert.ok(getGiftCatalogItem('head', 'cyber_ears') !== null);
+  assert.ok(getGiftCatalogItem('back', 'shadow_scythes') !== null);
+  assert.ok(getGiftCatalogItem('aura', 'emerald_orbit') !== null);
+  assert.ok(getGiftCatalogItem('chassis_color', '#F9A8D4') !== null);
+  assert.ok(getGiftCatalogItem('accent_color', '#F472B6') !== null);
+
+  // Stratum 50 boss equips Eternity Overlord Aegis
+  const s50Boss = pickStratumOpponent({ ...DEFAULT_SAVE_DATA, currentStratum: 50 }, { forceBoss: true });
+  assert.equal(s50Boss.armorId, 'eternity_aegis');
+});
+

@@ -94,7 +94,10 @@ export type HeadAccessoryId =
   | 'samurai_crest'
   | 'mohawk_fin'
   | 'halo_ring'
-  | 'spire_crown';
+  | 'spire_crown'
+  | 'cyber_ears'
+  | 'oni_visor_crest'
+  | 'astral_antlers';
 
 export type BackAccessoryId =
   | 'none'
@@ -102,6 +105,9 @@ export type BackAccessoryId =
   | 'jet_wings'
   | 'plasma_thrusters'
   | 'spiked_mantle'
+  | 'volt_pack'
+  | 'shadow_scythes'
+  | 'phoenix_plumes'
   | 'katana_rig'
   | 'holo_banner'
   | 'spider_arms'
@@ -111,7 +117,14 @@ export type BackAccessoryId =
   | 'phantom_cloak_cape'
   | 'crimson_blade_fan';
 
-export type AuraId = 'none' | 'ember_sparks' | 'arc_static' | 'void_ring';
+export type AuraId =
+  | 'none'
+  | 'ember_sparks'
+  | 'arc_static'
+  | 'void_ring'
+  | 'emerald_orbit'
+  | 'crimson_flames'
+  | 'starlight_field';
 
 export type ArmorSkinId =
   | 'none'
@@ -193,7 +206,11 @@ export type ArmorId =
   | 'ceramic_brigade'
   | 'titanium_aegis'
   | 'obsidian_carapace'
-  | 'sovereign_gold';
+  | 'sovereign_gold'
+  | 'paladin_aegis'
+  | 'plasma_drake'
+  | 'void_celestial'
+  | 'eternity_aegis';
 
 export interface ArmorDefinition {
   id: ArmorId;
@@ -583,6 +600,7 @@ export interface MatchResultSnapshot {
   isRivalryMatch: boolean;
   isFriendChallenge: boolean;
   isOnlineMatch?: boolean;
+  isLocal2P?: boolean;
   opponentHandle: string;
   opponentTitle: string;
   opponentRig: RigId;
@@ -660,6 +678,8 @@ export interface HudLiveState {
   combatBanner: string | null;
   arenaName: string;
   isTutorial?: boolean;
+  isLocal2P?: boolean;
+  player1Handle?: string;
   isReplayMode: boolean;
   replayProgress: number;
 }

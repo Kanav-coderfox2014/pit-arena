@@ -19,6 +19,7 @@ interface TitleScreenProps {
   onToggleMute: () => void;
   onChangeVolume: (vol: number) => void;
   onStartMatch: () => void;
+  onStartLocal2P: () => void;
   onStartTutorial: () => void;
   onOpenQuickMatch: () => void;
   onOpenFriends: () => void;
@@ -39,6 +40,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   onChangeVolume,
   onStartMatch,
+  onStartLocal2P,
   onStartTutorial,
   onOpenQuickMatch,
   onOpenFriends,
@@ -230,6 +232,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
               <button
                 type="button"
+                data-testid="title-2p-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onStartLocal2P();
+                }}
+                className="px-5 py-3.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-display font-bold text-xl tracking-wide rounded transition-colors cursor-pointer whitespace-nowrap"
+              >
+                2 Player
+              </button>
+
+              <button
+                type="button"
                 onClick={onOpenFriends}
                 className="px-4 py-3.5 bg-[#161B25]/95 hover:bg-[#1E2533] border border-white/15 text-slate-100 text-sm font-semibold rounded transition-colors cursor-pointer whitespace-nowrap flex items-center gap-2"
               >
@@ -402,6 +416,35 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <li><strong className="text-sky-300">PARRY:</strong> Counter incoming hits</li>
                   </ul>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2-Player Same-Screen Duel Controls */}
+          <div className="bg-[#131720] border border-emerald-500/30 rounded-md p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display font-bold text-2xl text-slate-100">
+                2-PLAYER SAME-SCREEN DUEL
+              </h3>
+              <span className="text-[11px] font-mono-tabular text-emerald-300 font-semibold">
+                1 KEYBOARD · NO STAKES
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Fight a friend head-to-head on one screen using <span className="text-emerald-300 font-semibold">2 Player</span>. All Safe Creds, Emeralds, Rank, and Stats stay unchanged when you return to the Title Screen.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono-tabular">
+              <div className="bg-[#0B0D11] border border-amber-500/25 rounded p-3 space-y-1">
+                <div className="font-bold text-amber-300 mb-1">PLAYER 1 (LEFT)</div>
+                <div className="text-slate-300">Move: <span className="text-slate-100 font-bold">A / D</span> · Jump/Drop: <span className="text-slate-100 font-bold">W / S</span></div>
+                <div className="text-slate-300">Strike: <span className="text-amber-300 font-bold">F</span> · Kick: <span className="text-amber-300 font-bold">G</span> · Dash: <span className="text-amber-300 font-bold">H / L-Shift</span></div>
+                <div className="text-slate-300">Parry: <span className="text-sky-300 font-bold">Spacebar</span> · Relic: <span className="text-emerald-300 font-bold">E</span></div>
+              </div>
+              <div className="bg-[#0B0D11] border border-sky-500/25 rounded p-3 space-y-1">
+                <div className="font-bold text-sky-300 mb-1">PLAYER 2 (RIGHT)</div>
+                <div className="text-slate-300">Move: <span className="text-slate-100 font-bold">← / →</span> · Jump/Drop: <span className="text-slate-100 font-bold">↑ / ↓</span></div>
+                <div className="text-slate-300">Strike: <span className="text-amber-300 font-bold">J / ,</span> · Kick: <span className="text-amber-300 font-bold">K / .</span> · Dash: <span className="text-amber-300 font-bold">L / R-Shift</span></div>
+                <div className="text-slate-300">Parry: <span className="text-sky-300 font-bold">Enter / /</span> · Relic: <span className="text-emerald-300 font-bold">I / \</span></div>
               </div>
             </div>
           </div>

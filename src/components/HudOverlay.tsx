@@ -107,11 +107,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                 <polygon points="12,6 16,11 12,18 8,11" fill="#F59E0B" />
               </svg>
               <span className="font-display font-bold text-base tracking-wide text-slate-100 truncate">
-                {save.handle}
+                {hud.isLocal2P ? `P1 · ${save.handle}` : save.handle}
               </span>
-              <span className="text-[11px] font-mono-tabular text-slate-400 hidden sm:inline">
-                #{save.spireRank.toLocaleString()}
-              </span>
+              {!hud.isLocal2P && (
+                <span className="text-[11px] font-mono-tabular text-slate-400 hidden sm:inline">
+                  #{save.spireRank.toLocaleString()}
+                </span>
+              )}
             </div>
             <div className="font-mono-tabular text-sm font-bold text-amber-400 shrink-0">
               {hud.playerHp}/{hud.playerMaxHp} HP
@@ -206,13 +208,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             {hud.arenaName || stratum.name}
           </div>
           <div className="text-[9px] font-mono-tabular text-slate-400 tracking-wider uppercase">
-            Stratum {stratum.id} · {stakeMult}x Stake
+            {hud.isLocal2P
+              ? 'Local 2-Player · No Stakes'
+              : `Stratum ${stratum.id} · ${stakeMult}x Stake`}
           </div>
           <div className="font-display font-extrabold text-3xl leading-none text-slate-100 tabular-nums my-0.5">
             {hud.roundTimeRemaining}
           </div>
           <div className="text-[11px] font-mono-tabular text-amber-400">
-            Pocket {save.pocketCreds} · Contract {save.bossContractWins}/{BOSS_CONTRACT_REQUIRED_WINS}
+            {hud.isLocal2P
+              ? 'Exhibition · Stats Unchanged'
+              : `Pocket ${save.pocketCreds} · Contract ${save.bossContractWins}/${BOSS_CONTRACT_REQUIRED_WINS}`}
           </div>
         </div>
 
@@ -245,8 +251,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-400">
-              <span>{hud.crowdWatching} Watching</span>
-              <span>{hud.crowdBackingChallengerPct}% Back You</span>
+              <span>{hud.isLocal2P ? 'P2 Fighter' : `${hud.crowdWatching} Watching`}</span>
+              <span>
+                {hud.isLocal2P
+                  ? `STM ${hud.opponentStamina}`
+                  : `${hud.crowdBackingChallengerPct}% Back You`}
+              </span>
             </div>
           </div>
 
@@ -261,29 +271,31 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             />
 
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label="Open Friends list"
-                title={`Friends (${save.friends.length})`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenFriends();
-                }}
-                className="relative w-9 h-9 flex items-center justify-center bg-[#11151E]/90 hover:bg-[#1E2533] border border-white/15 rounded text-sky-300 cursor-pointer"
-              >
-                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-                {save.friends.length > 0 && (
-                  <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] flex items-center justify-center bg-amber-500 text-[#0B0D11] text-[9px] font-mono-tabular font-bold rounded-xs">
-                    {save.friends.length}
-                  </span>
-                )}
-              </button>
+              {!hud.isLocal2P && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Open Friends list"
+                  title={`Friends (${save.friends.length})`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenFriends();
+                  }}
+                  className="relative w-9 h-9 flex items-center justify-center bg-[#11151E]/90 hover:bg-[#1E2533] border border-white/15 rounded text-sky-300 cursor-pointer"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                  {save.friends.length > 0 && (
+                    <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] flex items-center justify-center bg-amber-500 text-[#0B0D11] text-[9px] font-mono-tabular font-bold rounded-xs">
+                      {save.friends.length}
+                    </span>
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -358,23 +370,26 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* Subtle Bottom Hazard & Combo Line (Unboxed) */}
       <div
-        className={`flex items-center justify-between text-xs font-mono-tabular text-slate-400/80 ${
+        className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono-tabular text-slate-400/85 ${
           touchControlsActive ? 'justify-center pb-1' : ''
         }`}
       >
         {!touchControlsActive && (
-          <div>
+          <div className="whitespace-nowrap">
             Arena Physics: <span className="text-slate-200">{stratum.hazardLabel}</span>
           </div>
         )}
         {hud.comboCount >= 2 ? (
-          <div className="text-amber-400 font-bold text-sm">
+          <div className="text-amber-400 font-bold text-sm whitespace-nowrap">
             {hud.comboCount} HIT COMBO
           </div>
         ) : !touchControlsActive ? (
-          <div className="hidden sm:block">
-            A/D Move · W Jump · S Drop · J Strike · K Kick · L Dash · Space Parry
-            {activeRelicDef ? ` · E ${activeRelicDef.shortLabel}` : ''}
+          <div className="hidden sm:block whitespace-nowrap">
+            {hud.isLocal2P
+              ? 'P1: WASD Move/Jump · F Strike · G Kick · H Dash · Space Parry · E Relic  |  P2: Arrows · J Strike · K Kick · L Dash · Enter Parry · I Relic'
+              : `A/D Move · W Jump · S Drop · J Strike · K Kick · L Dash · Space Parry${
+                  activeRelicDef ? ` · E ${activeRelicDef.shortLabel}` : ''
+                }`}
           </div>
         ) : null}
       </div>

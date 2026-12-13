@@ -297,6 +297,7 @@ export default function App() {
   const saveRef = useRef(save);
   const phaseRef = useRef(phase);
   const isTutorialActiveRef = useRef(isTutorialActive);
+  const isLocal2PRef = useRef(false);
   const tutorialStepRef = useRef(tutorialStepIndex);
 
   useEffect(() => {
@@ -462,6 +463,7 @@ export default function App() {
     (nextSave: PlayerSaveData, opponent: RivalFighter) => {
       activeOnlineMatchRef.current = null;
       activeOpponentRef.current = opponent;
+      isLocal2PRef.current = false;
       setIsTutorialActive(false);
       isTutorialActiveRef.current = false;
       setIsSearchingMatch(false);
@@ -483,6 +485,7 @@ export default function App() {
   const handleStartTutorial = useCallback((overrideSave?: PlayerSaveData) => {
     const targetSave = overrideSave ?? saveRef.current;
     activeOnlineMatchRef.current = null;
+    isLocal2PRef.current = false;
     setIsSearchingMatch(false);
     setLastResult(null);
     setIsReplayActive(false);
@@ -559,6 +562,25 @@ export default function App() {
     const rival = pickStratumOpponent(current, { forceBoss });
     startFightWithOpponent(current, rival);
   }, [startFightWithOpponent]);
+
+  const handleStartLocal2P = useCallback(() => {
+    activeOnlineMatchRef.current = null;
+    isLocal2PRef.current = true;
+    setIsTutorialActive(false);
+    isTutorialActiveRef.current = false;
+    setIsSearchingMatch(false);
+    setLastResult(null);
+    setIsReplayActive(false);
+    setShowSpire(false);
+    setShowArmory(false);
+    setShowSocial(false);
+    setShowCustomSkinStudio(false);
+    setPhase('playing');
+    document.body.dataset.state = 'playing';
+    tryLockMobileLandscape();
+    engineRef.current?.startLocal2PMatch(saveRef.current);
+    canvasRef.current?.focus();
+  }, [tryLockMobileLandscape]);
 
   const handleStartQuickMatch = useCallback(() => {
     setSocialInitialTab('quickmatch');
@@ -655,6 +677,57 @@ export default function App() {
       onMatchEnd: (summary) => {
         if (isTutorialActiveRef.current) {
           handleCompleteTutorial(summary.won);
+          return;
+        }
+        if (summary.isLocal2P || isLocal2PRef.current) {
+          const currSave = saveRef.current;
+          const p1App = currSave.appearance ?? DEFAULT_APPEARANCE;
+          const p2Accent =
+            p1App.accentColor.toUpperCase() === '#38BDF8' ? '#F43F5E' : '#38BDF8';
+          const p2Chassis =
+            p1App.chassisColor.toUpperCase() === '#475569' ? '#E2E8F0' : '#475569';
+          setLastResult({
+            won: summary.won,
+            winnerHandle: summary.won ? `${currSave.handle} (P1)` : 'PLAYER 2',
+            isBossMatch: false,
+            isRivalryMatch: false,
+            isFriendChallenge: false,
+            isOnlineMatch: false,
+            isLocal2P: true,
+            opponentHandle: 'PLAYER 2',
+            opponentTitle: `P2 · ${RIG_DEFINITIONS[currSave.rigId].name}`,
+            opponentRig: currSave.rigId,
+            opponentArmorId: currSave.armorId ?? 'none',
+            opponentGender: currSave.gender ?? 'boy',
+            opponentAppearance: {
+              ...p1App,
+              chassisColor: p2Chassis,
+              accentColor: p2Accent,
+            },
+            opponentCyberTier: currSave.lineage.cyberLimbTier,
+            opponentScarsCount: 0,
+            stratumId: currSave.currentStratum,
+            durationSec: summary.durationSec,
+            playerHpRemaining: summary.playerHpRemaining,
+            playerMaxHp: summary.playerMaxHp,
+            damageDealt: summary.damageDealt,
+            parriesLanded: summary.parriesLanded,
+            koMethod: summary.koMethod,
+            pocketBefore: currSave.pocketCreds,
+            rewardEarned: 0,
+            emeraldsEarned: 0,
+            pocketAfter: currSave.pocketCreds,
+            streakAfter: currSave.currentStreak,
+            bossContractProgress: currSave.bossContractWins,
+            bossContractRequired: BOSS_CONTRACT_REQUIRED_WINS,
+            ascendedToStratum: null,
+            trophyWon: null,
+            trophyLost: null,
+            cyberTierUpgraded: false,
+          });
+          setPhase('gameover');
+          document.body.dataset.state = 'gameover';
+          engine.setPhase('gameover');
           return;
         }
         const opp = activeOpponentRef.current;
@@ -876,6 +949,7 @@ export default function App() {
           prev.filter((i) => i.fromPlayerId !== opponent.playerId)
         );
         activeOnlineMatchRef.current = { matchId, opponent, isFriendDuel };
+        isLocal2PRef.current = false;
 
         const syncedSave =
           saveRef.current.currentStratum !== stratumId
@@ -989,7 +1063,11 @@ export default function App() {
 
       if (phaseRef.current === 'playing' && e.code === 'KeyR' && !e.repeat) {
         if (!activeOnlineMatchRef.current && !isTutorialActiveRef.current) {
-          startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+          if (isLocal2PRef.current) {
+            handleStartLocal2P();
+          } else {
+            startFightWithOpponent(saveRef.current, activeOpponentRef.current);
+          }
         }
         return;
       }
@@ -1011,6 +1089,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    handleStartLocal2P,
     handleStartNormalMatch,
     hasUrlOverride,
     showArmory,
@@ -1025,6 +1104,7 @@ export default function App() {
       onlineClientRef.current?.forfeitMatch(activeOnlineMatchRef.current.matchId);
       activeOnlineMatchRef.current = null;
     }
+    isLocal2PRef.current = false;
     setIsTutorialActive(false);
     isTutorialActiveRef.current = false;
     setLastResult(null);
@@ -1350,6 +1430,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onChangeVolume={handleChangeVolume}
           onStartMatch={handleStartNormalMatch}
+          onStartLocal2P={handleStartLocal2P}
           onStartTutorial={() => handleStartTutorial()}
           onOpenQuickMatch={() => {
             setSocialInitialTab('quickmatch');
@@ -1382,6 +1463,8 @@ export default function App() {
           onRestart={() => {
             if (isTutorialActive) {
               handleStartTutorial();
+            } else if (isLocal2PRef.current || hud.isLocal2P) {
+              handleStartLocal2P();
             } else if (activeOnlineMatchRef.current) {
               handleReturnTitle();
             } else {
@@ -1446,6 +1529,7 @@ export default function App() {
       {phase === 'paused' && !showSpire && !showArmory && !showSocial && !showCustomSkinStudio && (
         <PauseModal
           save={save}
+          isLocal2P={Boolean(hud.isLocal2P || isLocal2PRef.current)}
           phoneModePref={phoneModePref}
           phoneModeActive={phoneModeActive}
           onCyclePhoneMode={handleCyclePhoneMode}
@@ -1453,6 +1537,8 @@ export default function App() {
           onRestart={() => {
             if (isTutorialActive) {
               handleStartTutorial();
+            } else if (isLocal2PRef.current || hud.isLocal2P) {
+              handleStartLocal2P();
             } else if (activeOnlineMatchRef.current) {
               handleReturnTitle();
             } else {
@@ -1487,7 +1573,9 @@ export default function App() {
             onCashOut={handleCashOut}
             onFightBoss={() => handleFightBoss()}
             onRematch={() => {
-              if (lastResult.isOnlineMatch) {
+              if (lastResult.isLocal2P) {
+                handleStartLocal2P();
+              } else if (lastResult.isOnlineMatch) {
                 handleStartQuickMatch();
               } else {
                 startFightWithOpponent(save, activeOpponentRef.current);
