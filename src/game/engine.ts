@@ -260,6 +260,7 @@ export class ArenaEngine {
 
   private onlineMode = false;
   private tutorialMode = false;
+  private preferredGender: FighterGender = 'boy';
   private onlineMatchId: string | null = null;
   private onlineYouPlayerId: string | null = null;
   private onlineLastEventSeq = 0;
@@ -400,6 +401,13 @@ export class ArenaEngine {
     customSkin?: CustomSkinDesign;
     customSkinEquipped: boolean;
   }): void {
+    this.preferredGender = profile.gender;
+    if (this.phase === 'title') {
+      if (this.player) this.player.gender = profile.gender;
+      if (this.opponent) this.opponent.gender = profile.gender;
+      this.needsFrozenRender = true;
+      return;
+    }
     if (!this.player || !this.player.isPlayer) return;
     this.player.gender = profile.gender;
     this.player.premadeSkin = profile.premadeSkin;
@@ -654,9 +662,12 @@ export class ArenaEngine {
     }
   }
 
-  public initExhibitionDuel(stratumId = 1): void {
+  public initExhibitionDuel(stratumId = 1, gender?: FighterGender): void {
     this.onlineMode = false;
     this.onlineMatchId = null;
+    if (gender) {
+      this.preferredGender = gender;
+    }
     this.stratum = getStratum(stratumId);
     const leftTemplate = RIVAL_TEMPLATES[0];
     const rightTemplate = RIVAL_TEMPLATES[2];
@@ -665,6 +676,7 @@ export class ArenaEngine {
       handle: leftTemplate.handle,
       title: leftTemplate.title,
       rigId: leftTemplate.rigId,
+      gender: this.preferredGender,
       tuning: leftTemplate.tuning,
       appearance: leftTemplate.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: 1,
@@ -681,6 +693,7 @@ export class ArenaEngine {
       handle: rightTemplate.handle,
       title: rightTemplate.title,
       rigId: rightTemplate.rigId,
+      gender: this.preferredGender,
       tuning: rightTemplate.tuning,
       appearance: rightTemplate.appearance ?? DEFAULT_APPEARANCE,
       cyberTier: 2,
@@ -704,6 +717,7 @@ export class ArenaEngine {
   public startMatch(save: PlayerSaveData, rival: RivalFighter): void {
     this.onlineMode = false;
     this.tutorialMode = false;
+    this.preferredGender = save.gender === 'girl' ? 'girl' : 'boy';
     this.onlineMatchId = null;
     this.onlinePendingResult = null;
     const matchStratumId =
@@ -817,6 +831,8 @@ export class ArenaEngine {
   public startTutorialMatch(save: PlayerSaveData): void {
     this.onlineMode = false;
     this.tutorialMode = true;
+    const matchedGender: FighterGender = save.gender === 'girl' ? 'girl' : 'boy';
+    this.preferredGender = matchedGender;
     this.onlineMatchId = null;
     this.onlinePendingResult = null;
     this.stratum = getStratum(1);
@@ -846,7 +862,7 @@ export class ArenaEngine {
       title: 'Spire Initiate',
       rigId: save.rigId,
       armorId: save.armorId ?? 'none',
-      gender: save.gender ?? 'boy',
+      gender: matchedGender,
       premadeSkin: save.premadeSkin ?? 'none',
       customSkin: save.customSkin,
       customSkinEquipped: Boolean(save.customSkinEquipped),
@@ -870,7 +886,7 @@ export class ArenaEngine {
       title: 'AI Combat Coach',
       rigId: 'striker',
       armorId: 'none',
-      gender: 'boy',
+      gender: matchedGender,
       tuning: { centerOfGravity: 45, limbMass: 25, dashImpulse: 45 },
       appearance: {
         chassisColor: '#CBD5E1',

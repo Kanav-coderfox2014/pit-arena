@@ -106,6 +106,7 @@ export function pickStratumOpponent(
   options?: { forceBoss?: boolean; forceRivalId?: string }
 ): RivalFighter {
   const stratum = getStratum(save.currentStratum);
+  const matchedGender: FighterGender = save.gender === 'girl' ? 'girl' : 'boy';
 
   if (options?.forceBoss) {
     return {
@@ -113,6 +114,7 @@ export function pickStratumOpponent(
       handle: stratum.bossName,
       title: stratum.bossTitle,
       stratumId: stratum.id,
+      gender: matchedGender,
       rankPosition:
         stratum.id === STRATA.length
           ? 1
@@ -177,6 +179,7 @@ export function pickStratumOpponent(
   return {
     ...template,
     stratumId: stratum.id,
+    gender: matchedGender,
     rankPosition: rankOffset,
     heuristic: {
       ...template.heuristic,
@@ -1477,6 +1480,7 @@ export function pickDisguisedOnlineOpponent(
       aura: aura.id,
     },
     armorId,
+    gender: Math.random() < 0.5 ? 'boy' : 'girl',
     isOnlineHuman: false,
     isDisguisedOnlineBot: true,
   };

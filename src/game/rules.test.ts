@@ -731,6 +731,32 @@ test('Premade character skins (~30k Creds) and Custom Skin Studio (>50k Creds) e
   assert.equal(reCustom.premadeSkin, 'none');
 });
 
+test('Solo Stratum Rivals and Bosses match player body shape while Online 1v1 and Friend duels keep their own shape', () => {
+  const girlSave = { ...DEFAULT_SAVE_DATA, gender: 'girl' as const, currentStratum: 7 };
+  const girlRival = pickStratumOpponent(girlSave);
+  const girlBoss = pickStratumOpponent(girlSave, { forceBoss: true });
+  assert.equal(girlRival.gender, 'girl');
+  assert.equal(girlBoss.gender, 'girl');
 
+  const boySave = { ...DEFAULT_SAVE_DATA, gender: 'boy' as const, currentStratum: 7 };
+  const boyRival = pickStratumOpponent(boySave);
+  const boyBoss = pickStratumOpponent(boySave, { forceBoss: true });
+  assert.equal(boyRival.gender, 'boy');
+  assert.equal(boyBoss.gender, 'boy');
 
+  // Friend / Fight Me URL challenge retains the friend's own shape regardless of player gender
+  const friendBoyDna = encodeChallengeDNA({ ...DEFAULT_SAVE_DATA, handle: 'FRIEND_BOY', gender: 'boy' });
+  const decodedBoyFriend = decodeChallengeDNA(friendBoyDna);
+  assert.equal(decodedBoyFriend?.isFriendChallenge, true);
+  assert.equal(decodedBoyFriend?.gender, 'boy');
 
+  const friendGirlDna = encodeChallengeDNA({ ...DEFAULT_SAVE_DATA, handle: 'FRIEND_GIRL', gender: 'girl' });
+  const decodedGirlFriend = decodeChallengeDNA(friendGirlDna);
+  assert.equal(decodedGirlFriend?.isFriendChallenge, true);
+  assert.equal(decodedGirlFriend?.gender, 'girl');
+
+  // Disguised Online 1v1 opponents keep their own varied 'boy' | 'girl' shape
+  const onlineOpp = pickDisguisedOnlineOpponent(5, []);
+  assert.equal(onlineOpp.isDisguisedOnlineBot, true);
+  assert.ok(onlineOpp.gender === 'boy' || onlineOpp.gender === 'girl');
+});

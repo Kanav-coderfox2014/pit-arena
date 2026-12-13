@@ -514,7 +514,7 @@ export default function App() {
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
-    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
     arenaAudio.playBell();
     setGiftToast(
       koTrainer
@@ -536,7 +536,7 @@ export default function App() {
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
-    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
   }, []);
 
   const handleCompleteOnboarding = useCallback(
@@ -734,7 +734,7 @@ export default function App() {
       const friendGhost = decodeChallengeDNA(fightParam);
       if (friendGhost && isSelfChallengeGhost(saveRef.current, friendGhost)) {
         document.body.dataset.state = 'title';
-        engine.initExhibitionDuel(saveRef.current.currentStratum);
+        engine.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
         try {
           window.history.replaceState({}, '', window.location.pathname);
         } catch {
@@ -753,13 +753,13 @@ export default function App() {
         startFightWithOpponent(syncedSave, friendGhost);
       } else {
         document.body.dataset.state = 'title';
-        engine.initExhibitionDuel(saveRef.current.currentStratum);
+        engine.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
       }
     } else if (autostart) {
       handleStartNormalMatch();
     } else {
       document.body.dataset.state = 'title';
-      engine.initExhibitionDuel(saveRef.current.currentStratum);
+      engine.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
       if (!saveRef.current.hasCompletedOnboarding) {
         engine.setSuspendedForModal(true);
       }
@@ -1036,7 +1036,7 @@ export default function App() {
     setPhase('title');
     document.body.dataset.state = 'title';
     engineRef.current?.setPhase('title');
-    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum);
+    engineRef.current?.initExhibitionDuel(saveRef.current.currentStratum, saveRef.current.gender);
   };
 
   const handleDoubleDown = () => {
@@ -1517,7 +1517,7 @@ export default function App() {
           onSelectStratum={(stratumId) => {
             setSave((prev) => ({ ...prev, currentStratum: stratumId }));
             if (phaseRef.current === 'title') {
-              engineRef.current?.initExhibitionDuel(stratumId);
+              engineRef.current?.initExhibitionDuel(stratumId, saveRef.current.gender);
             }
           }}
           onFightStratumRival={(stratumId) => {
@@ -1594,6 +1594,7 @@ export default function App() {
           }}
           onChangeGender={(gender: FighterGender) => {
             const next = updatePlayerGender(saveRef.current, gender);
+            saveRef.current = next;
             setSave(next);
             engineRef.current?.updatePlayerSkinProfile({
               gender: next.gender,
